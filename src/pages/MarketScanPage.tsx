@@ -169,9 +169,15 @@ export default function MarketScanPage() {
   });
   const [gravityThreshold, setGravityThreshold] = useState(() => Number(localStorage.getItem('marketScan_gravityThreshold')) || 0.5);
   const [tradeAmountUsdt, setTradeAmountUsdt] = useState(() => Number(localStorage.getItem('marketScan_tradeAmount')) || 20);
+  const [tpRoiPct, setTpRoiPct] = useState(() => Number(localStorage.getItem('marketScan_tpRoiPct')) || 50);
+  const [slRoiPct, setSlRoiPct] = useState(() => Number(localStorage.getItem('marketScan_slRoiPct')) || 50);
 
   const tradeAmountUsdtRef = useRef(tradeAmountUsdt);
   useEffect(() => { tradeAmountUsdtRef.current = tradeAmountUsdt; }, [tradeAmountUsdt]);
+  const tpRoiPctRef = useRef(tpRoiPct);
+  useEffect(() => { tpRoiPctRef.current = tpRoiPct; }, [tpRoiPct]);
+  const slRoiPctRef = useRef(slRoiPct);
+  useEffect(() => { slRoiPctRef.current = slRoiPct; }, [slRoiPct]);
   
   const enableTredzoSMCRef = useRef(enableTredzoSMC);
   useEffect(() => { enableTredzoSMCRef.current = enableTredzoSMC; }, [enableTredzoSMC]);
@@ -218,7 +224,9 @@ export default function MarketScanPage() {
     localStorage.setItem('marketScan_enableGravityHybrid', String(enableGravityHybrid));
     localStorage.setItem('marketScan_gravityThreshold', String(gravityThreshold));
     localStorage.setItem('marketScan_tradeAmount', String(tradeAmountUsdt));
-  }, [timeframe, autoTrade, enableTredzoSMC, enableGravityHybrid, gravityThreshold, tradeAmountUsdt]);
+    localStorage.setItem('marketScan_tpRoiPct', String(tpRoiPct));
+    localStorage.setItem('marketScan_slRoiPct', String(slRoiPct));
+  }, [timeframe, autoTrade, enableTredzoSMC, enableGravityHybrid, gravityThreshold, tradeAmountUsdt, tpRoiPct, slRoiPct]);
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const timeframeRef = useRef(timeframe);
   useEffect(() => { timeframeRef.current = timeframe; }, [timeframe]);
@@ -246,7 +254,9 @@ export default function MarketScanPage() {
           tredzoSMC: enableTredzoSMCRef.current,
           gravityHybrid: enableGravityHybridRef.current 
         },
-        gravity_threshold: gravityThresholdRef.current
+        gravity_threshold: gravityThresholdRef.current,
+        tp_roi_pct: tpRoiPctRef.current,
+        sl_roi_pct: slRoiPctRef.current
       },
       method: 'POST',
     });
@@ -430,6 +440,30 @@ export default function MarketScanPage() {
                 className="scale-75"
               />
             </div>
+            
+            {/* TP/SL Config */}
+            {autoTrade && (
+              <div className="flex items-center gap-1 rounded border border-border bg-muted/20 px-2 h-9">
+                <span className="text-[10px] text-muted-foreground">TP</span>
+                <input
+                  type="number"
+                  value={tpRoiPct}
+                  onChange={(e) => setTpRoiPct(Math.max(1, Number(e.target.value))))} 
+                  className="w-8 bg-transparent border-none text-[11px] font-mono text-success text-center outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  min="1"
+                />
+                <span className="text-[10px] text-muted-foreground mr-1">%</span>
+                <span className="text-[10px] text-muted-foreground border-l border-border/50 pl-1">SL</span>
+                <input
+                  type="number"
+                  value={slRoiPct}
+                  onChange={(e) => setSlRoiPct(Math.max(1, Number(e.target.value))))} 
+                  className="w-8 bg-transparent border-none text-[11px] font-mono text-destructive text-center outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  min="1"
+                />
+                <span className="text-[10px] text-muted-foreground">%</span>
+              </div>
+            )}
 
             <Select value={timeframe} onValueChange={setTimeframe}>
               <SelectTrigger className="h-9 w-24 border-border bg-input text-sm">

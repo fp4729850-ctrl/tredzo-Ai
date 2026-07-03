@@ -103,6 +103,27 @@ async function calcQty(base: string, prefix: string, sym: string, price: number,
   }
 }
 
+async function roundToTickSize(base: string, prefix: string, sym: string, rawPrice: number): Promise<number> {
+  try {
+    const res = await fetch(`${base}${prefix}/exchangeInfo?symbol=${sym.toUpperCase()}`);
+    const data = await res.json();
+    const symbolData = data?.symbols?.find((s: any) => s.symbol === sym.toUpperCase());
+    const filters = symbolData?.filters ?? [];
+    const priceFilter = filters.find((f: { filterType: string }) => f.filterType === 'PRICE_FILTER');
+    const tickSize: string = priceFilter?.tickSize ?? '0.001';
+    
+    const tick = parseFloat(tickSize);
+    if (tick === 0) return rawPrice;
+    
+    const decimals = tickSize.includes('.') ? tickSize.split('.')[1].replace(/0+$/, '').length : 0;
+    const factor = Math.pow(10, decimals);
+    const rounded = Math.round(rawPrice / tick) * tick;
+    return Math.round(rounded * factor) / factor;
+  } catch {
+    return +rawPrice.toFixed(4);
+  }
+}
+
 // ─── Indicator Math ───────────────────────────────────────────────────────────
 
 function calcSMA(vals: number[], period: number): number {
@@ -413,7 +434,9 @@ async function executeAutoTrade(
   item: ScanItem,
   settings: UserSettings,
   userId: string,
-  sb: ReturnType<typeof createClient>
+  sb: ReturnType<typeof createClient>,
+  tpRoiPct: number,
+  slRoiPct: number
 ): Promise<{ success: boolean; msg: string }> {
   try {
     const { binance_api_key: apiKey, binance_api_secret: apiSecret } = settings;
@@ -485,14 +508,20 @@ async function executeAutoTrade(
       return { success: false, msg: `Market Order Error: ${(e as Error).message}` };
     }
 
-    // Fixed 50% ROI TP and SL
+    // Dynamic ROI TP and SL
     if (isFutures) {
-      // 50% ROI on margin at 10x leverage means 5% price movement
-      const movePercent = 0.05;
-      const offset = item.price * movePercent;
+      // e.g. 50% ROI on margin at 10x leverage means 5% price movement (0.05)
+      const tpMovePercent = tpRoiPct / 10 / 100;
+      const slMovePercent = slRoiPct / 10 / 100;
       
-      const tpPrice = side === 'BUY' ? item.price + offset : item.price - offset;
-      const slPrice = side === 'BUY' ? item.price - offset : item.price + offset;
+      const tpOffset = item.price * tpMovePercent;
+      const slOffset = item.price * slMovePercent;
+      
+      const rawTpPrice = side === 'BUY' ? item.price + tpOffset : item.price - tpOffset;
+      const rawSlPrice = side === 'BUY' ? item.price - slOffset : item.price + slOffset;
+
+      const tpPrice = await roundToTickSize(base, prefix, symbol, rawTpPrice);
+      const slPrice = await roundToTickSize(base, prefix, symbol, rawSlPrice);
 
       // 1. Place TP Order
       try {
@@ -500,7 +529,7 @@ async function executeAutoTrade(
           symbol,
           side: closeSide,
           type: 'TAKE_PROFIT_MARKET',
-          stopPrice: String(+tpPrice.toFixed(4)),
+          stopPrice: String(tpPrice),
           closePosition: 'true',
         });
       } catch (e) {
@@ -513,7 +542,7 @@ async function executeAutoTrade(
           symbol,
           side: closeSide,
           type: 'STOP_MARKET',
-          stopPrice: String(+slPrice.toFixed(4)),
+          stopPrice: String(slPrice),
           closePosition: 'true',
         });
       } catch (e) {
@@ -557,6 +586,8 @@ Deno.serve(async (req) => {
     const useTredzo   = strategies.tredzoSMC !== false;
     const useGravity  = strategies.gravityHybrid !== false;
     const gravityThreshold = body.gravity_threshold ? Number(body.gravity_threshold) : 0.5;
+    const tpRoiPct = body.tp_roi_pct ? Number(body.tp_roi_pct) : 50;
+    const slRoiPct = body.sl_roi_pct ? Number(body.sl_roi_pct) : 50;
 
     // 1. Fetch all USDT tickers from Binance Futures
     let tickers: BinanceTicker[] = [];
@@ -726,7 +757,7 @@ Deno.serve(async (req) => {
               settings.trade_amount_usdt = customTradeAmount;
             }
             for (const signal of signals) {
-              const result = await executeAutoTrade(signal, settings, user.id, sbAdmin);
+              const result = await executeAutoTrade(signal, settings, user.id, sbAdmin, tpRoiPct, slRoiPct);
               tradeResults.push({ symbol: signal.symbol, ...result });
               await new Promise(r => setTimeout(r, 300));
             }
