@@ -634,7 +634,7 @@ Deno.serve(async (req) => {
 
     const gainers = allItems.filter(i => i.scan_type === 'gainer').sort((a, b) => b.tredzo_score - a.tredzo_score);
     const losers  = allItems.filter(i => i.scan_type === 'loser').sort((a, b) => b.tredzo_score - a.tredzo_score);
-    const signals = allItems.filter(i => i.signal_direction !== null && i.mandatory_ok);
+    let signals = allItems.filter(i => i.signal_direction !== null && i.mandatory_ok);
 
     // 4. Auto-Trade execution
     const tradeResults: Array<{ symbol: string; success: boolean; msg: string }> = [];
