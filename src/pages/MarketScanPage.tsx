@@ -448,7 +448,7 @@ export default function MarketScanPage() {
                 <input
                   type="number"
                   value={tpRoiPct}
-                  onChange={(e) => setTpRoiPct(Math.max(1, Number(e.target.value))))} 
+                  onChange={(e) => setTpRoiPct(Math.max(1, Number(e.target.value)))} 
                   className="w-8 bg-transparent border-none text-[11px] font-mono text-success text-center outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   min="1"
                 />
@@ -457,7 +457,7 @@ export default function MarketScanPage() {
                 <input
                   type="number"
                   value={slRoiPct}
-                  onChange={(e) => setSlRoiPct(Math.max(1, Number(e.target.value))))} 
+                  onChange={(e) => setSlRoiPct(Math.max(1, Number(e.target.value)))} 
                   className="w-8 bg-transparent border-none text-[11px] font-mono text-destructive text-center outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   min="1"
                 />
