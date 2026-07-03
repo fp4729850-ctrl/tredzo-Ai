@@ -103,7 +103,7 @@ async function calcQty(base: string, prefix: string, sym: string, price: number,
   }
 }
 
-async function roundToTickSize(base: string, prefix: string, sym: string, rawPrice: number): Promise<number> {
+async function roundToTickSize(base: string, prefix: string, sym: string, rawPrice: number): Promise<string> {
   try {
     const res = await fetch(`${base}${prefix}/exchangeInfo?symbol=${sym.toUpperCase()}`);
     const data = await res.json();
@@ -113,14 +113,16 @@ async function roundToTickSize(base: string, prefix: string, sym: string, rawPri
     const tickSize: string = priceFilter?.tickSize ?? '0.001';
     
     const tick = parseFloat(tickSize);
-    if (tick === 0) return rawPrice;
+    if (tick === 0) return String(rawPrice);
     
     const decimals = tickSize.includes('.') ? tickSize.split('.')[1].replace(/0+$/, '').length : 0;
-    const factor = Math.pow(10, decimals);
+    
+    // Round precisely avoiding JS float issues by operating in string space if possible, 
+    // or using toFixed after rounding.
     const rounded = Math.round(rawPrice / tick) * tick;
-    return Math.round(rounded * factor) / factor;
+    return rounded.toFixed(decimals);
   } catch {
-    return +rawPrice.toFixed(4);
+    return rawPrice.toFixed(4);
   }
 }
 
