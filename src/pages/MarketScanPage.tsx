@@ -197,11 +197,16 @@ export default function MarketScanPage() {
   const fetchRecentSignals = useCallback(async () => {
     // get top 30 recent signals
     const sigs = await getSignals(30);
-    const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
-    // filter to show only Tredzo Scanner signals from the last 24 hours
+    
+    // Get timestamp for exactly midnight (start of today)
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const todayTimestamp = startOfToday.getTime();
+
+    // filter to show only Tredzo Scanner signals from today
     const scannerSigs = sigs.filter(s => {
       if (!s.reason?.includes('Tredzo Scanner')) return false;
-      if (new Date(s.created_at).getTime() < oneDayAgo) return false;
+      if (new Date(s.created_at).getTime() < todayTimestamp) return false;
       return true;
     });
     setRecentSignals(scannerSigs);
