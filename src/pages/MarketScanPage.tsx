@@ -167,6 +167,10 @@ export default function MarketScanPage() {
     const stored = localStorage.getItem('marketScan_enableGravityHybrid');
     return stored === null ? true : stored === 'true';
   });
+  const [enableNKB, setEnableNKB] = useState(() => {
+    const stored = localStorage.getItem('marketScan_enableNKB');
+    return stored === null ? true : stored === 'true';
+  });
   const [gravityThreshold, setGravityThreshold] = useState(() => Number(localStorage.getItem('marketScan_gravityThreshold')) || 0.5);
   const [easyWickReject, setEasyWickReject] = useState(() => {
     const stored = localStorage.getItem('marketScan_easyWickReject');
@@ -192,6 +196,9 @@ export default function MarketScanPage() {
   
   const enableGravityHybridRef = useRef(enableGravityHybrid);
   useEffect(() => { enableGravityHybridRef.current = enableGravityHybrid; }, [enableGravityHybrid]);
+  
+  const enableNKBRef = useRef(enableNKB);
+  useEffect(() => { enableNKBRef.current = enableNKB; }, [enableNKB]);
   
   const gravityThresholdRef = useRef(gravityThreshold);
   useEffect(() => { gravityThresholdRef.current = gravityThreshold; }, [gravityThreshold]);
@@ -219,6 +226,7 @@ export default function MarketScanPage() {
             if (data.stop_loss_pct) setSlRoiPct(Number(data.stop_loss_pct));
             if (data.enable_tredzo_smc !== undefined) setEnableTredzoSMC(data.enable_tredzo_smc);
             if (data.enable_gravity_hybrid !== undefined) setEnableGravityHybrid(data.enable_gravity_hybrid);
+            if (data.enable_nkb !== undefined) setEnableNKB(data.enable_nkb);
             if (data.easy_wick_reject !== undefined) setEasyWickReject(data.easy_wick_reject);
             if (data.optional_sweep !== undefined) setOptionalSweep(data.optional_sweep);
           }
@@ -376,13 +384,14 @@ export default function MarketScanPage() {
     localStorage.setItem('marketScan_autoTrade', String(autoTrade));
     localStorage.setItem('marketScan_enableTredzoSMC', String(enableTredzoSMC));
     localStorage.setItem('marketScan_enableGravityHybrid', String(enableGravityHybrid));
+    localStorage.setItem('marketScan_enableNKB', String(enableNKB));
     localStorage.setItem('marketScan_gravityThreshold', String(gravityThreshold));
     localStorage.setItem('marketScan_easyWickReject', String(easyWickReject));
     localStorage.setItem('marketScan_optionalSweep', String(optionalSweep));
     localStorage.setItem('marketScan_tradeAmount', String(tradeAmountUsdt));
     localStorage.setItem('marketScan_tpRoiPct', String(tpRoiPct));
     localStorage.setItem('marketScan_slRoiPct', String(slRoiPct));
-  }, [timeframe, autoTrade, enableTredzoSMC, enableGravityHybrid, gravityThreshold, easyWickReject, optionalSweep, tradeAmountUsdt, tpRoiPct, slRoiPct]);
+  }, [timeframe, autoTrade, enableTredzoSMC, enableGravityHybrid, enableNKB, gravityThreshold, easyWickReject, optionalSweep, tradeAmountUsdt, tpRoiPct, slRoiPct]);
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const timeframeRef = useRef(timeframe);
   useEffect(() => { timeframeRef.current = timeframe; }, [timeframe]);
@@ -408,7 +417,8 @@ export default function MarketScanPage() {
         trade_amount_usdt: tradeAmountUsdtRef.current,
         strategies: { 
           tredzoSMC: enableTredzoSMCRef.current,
-          gravityHybrid: enableGravityHybridRef.current 
+          gravityHybrid: enableGravityHybridRef.current,
+          nkb: enableNKBRef.current
         },
         gravity_threshold: gravityThresholdRef.current,
         easy_wick_reject: easyWickRejectRef.current,
@@ -624,6 +634,30 @@ export default function MarketScanPage() {
                   />
                 </div>
               )}
+              <div 
+                className={cn(
+                  'flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer',
+                  enableNKB 
+                    ? 'border-cyan-500/40 text-cyan-400 bg-cyan-500/5' 
+                    : 'border-border text-muted-foreground bg-muted/20 hover:border-cyan-500/30'
+                )}
+                onClick={() => {
+                  const val = !enableNKB;
+                  setEnableNKB(val);
+                  updateSettingInDb('enable_nkb', val);
+                }}
+              >
+                <SlidersHorizontal className={cn("h-2.5 w-2.5", enableNKB ? "text-cyan-400" : "text-muted-foreground")} /> 
+                Neural Kernel Bands
+                <Switch 
+                  checked={enableNKB} 
+                  onCheckedChange={(val) => {
+                    setEnableNKB(val);
+                    updateSettingInDb('enable_nkb', val);
+                  }}
+                  className="scale-[0.55] origin-right ml-1 data-[state=unchecked]:bg-muted-foreground/30"
+                />
+              </div>
             </div>
             <p className="text-sm text-muted-foreground">
               30s auto-scan · Top Gainers & Losers · SMC Reversal Signals

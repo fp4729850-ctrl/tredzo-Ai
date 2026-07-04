@@ -134,6 +134,124 @@ async function roundToTickSize(base: string, prefix: string, sym: string, rawPri
   }
 }
 
+// ─── Neural Kernel Bands Helpers ────────────────────────────────────────────────
+function calcATR(candles: OHLCV[], period: number): number[] {
+  const n = candles.length;
+  const tr: number[] = [0];
+  for (let i = 1; i < n; i++) {
+    tr.push(Math.max(
+      candles[i].high - candles[i].low,
+      Math.abs(candles[i].high - candles[i - 1].close),
+      Math.abs(candles[i].low - candles[i - 1].close)
+    ));
+  }
+  const atr: number[] = new Array(n).fill(0);
+  if (n <= period) return atr;
+  let trSum = 0;
+  for (let i = 1; i <= period; i++) trSum += tr[i];
+  atr[period] = trSum / period;
+  for (let i = period + 1; i < n; i++) {
+    atr[i] = (atr[i - 1] * (period - 1) + tr[i]) / period;
+  }
+  return atr;
+}
+
+function calcEMAArray(vals: number[], period: number): number[] {
+  const n = vals.length;
+  const ema: number[] = new Array(n).fill(0);
+  if (n < period) return ema;
+  const k = 2 / (period + 1);
+  let sum = 0;
+  for (let i = 0; i < period; i++) sum += vals[i];
+  ema[period - 1] = sum / period;
+  for (let i = period; i < n; i++) {
+    ema[i] = vals[i] * k + ema[i - 1] * (1 - k);
+  }
+  return ema;
+}
+
+function calcRollingStdev(vals: number[], period: number): number[] {
+  const n = vals.length;
+  const stdev: number[] = new Array(n).fill(0);
+  if (n < period) return stdev;
+  for (let i = period - 1; i < n; i++) {
+    const slice = vals.slice(i - period + 1, i + 1);
+    const mean = slice.reduce((a, b) => a + b, 0) / period;
+    const sqDiffSum = slice.reduce((a, b) => a + Math.pow(b - mean, 2), 0);
+    stdev[i] = Math.sqrt(sqDiffSum / period);
+  }
+  return stdev;
+}
+
+function calcNKB(candles: OHLCV[]): { upper: number; lower: number; kernel: number; signal: 'BUY' | 'SELL' | 'HOLD' } {
+  const n = candles.length;
+  const closes = candles.map(c => c.close);
+  if (n < 60) return { upper: closes[n - 1], lower: closes[n - 1], kernel: closes[n - 1], signal: 'HOLD' };
+  
+  const atr = calcATR(candles, 14);
+  const atrNorm = closes.map((c, i) => atr[i] / c);
+  const atrFactor = calcEMAArray(atrNorm, 14);
+  
+  const hBase = 8.0;
+  const kernelLookback = 30;
+  
+  const nwRaw: number[] = new Array(n).fill(0);
+  for (let t = kernelLookback; t < n; t++) {
+    const h = hBase * (1.0 + atrFactor[t] * 200.0);
+    let nwSum = 0;
+    let nwWeight = 0;
+    
+    for (let i = 0; i < kernelLookback; i++) {
+      const u = i;
+      const kw = Math.exp(-Math.pow(u, 2) / (2.0 * Math.pow(h, 2)));
+      const priceAtIdx = closes[t - i];
+      nwSum += kw * priceAtIdx;
+      nwWeight += kw;
+    }
+    
+    nwRaw[t] = nwWeight === 0 ? closes[t] : nwSum / nwWeight;
+  }
+  
+  const kernelMA = calcEMAArray(nwRaw, 3);
+  const residuals = closes.map((c, i) => c - kernelMA[i]);
+  const sigmaRaw = calcRollingStdev(residuals, 24);
+  const sigma = calcEMAArray(sigmaRaw, 5);
+  
+  const upperBand = new Array(n).fill(0);
+  const lowerBand = new Array(n).fill(0);
+  for (let i = 0; i < n; i++) {
+    upperBand[i] = kernelMA[i] + 1.0 * sigma[i];
+    lowerBand[i] = kernelMA[i] - 1.0 * sigma[i];
+  }
+  
+  const states: number[] = new Array(n).fill(0);
+  for (let t = kernelLookback + 24; t < n; t++) {
+    if (closes[t] > upperBand[t]) {
+      states[t] = 1;
+    } else if (closes[t] < lowerBand[t]) {
+      states[t] = -1;
+    } else {
+      states[t] = states[t - 1];
+    }
+  }
+  
+  const currentState = states[n - 1];
+  const previousState = states[n - 2];
+  
+  let signal: 'BUY' | 'SELL' | 'HOLD' = 'HOLD';
+  if (currentState !== previousState && previousState !== 0) {
+    if (currentState === 1) signal = 'BUY';
+    if (currentState === -1) signal = 'SELL';
+  }
+  
+  return {
+    upper: upperBand[n - 1],
+    lower: lowerBand[n - 1],
+    kernel: kernelMA[n - 1],
+    signal
+  };
+}
+
 // ─── Indicator Math ───────────────────────────────────────────────────────────
 
 function calcSMA(vals: number[], period: number): number {
@@ -595,9 +713,10 @@ Deno.serve(async (req) => {
     const topN        = body.top_n ?? 15;
     const autoTrade   = body.auto_trade === true;
     const customTradeAmount = body.trade_amount_usdt ? Number(body.trade_amount_usdt) : null;
-    const strategies  = body.strategies ?? { tredzoSMC: true, gravityHybrid: true };
+    const strategies  = body.strategies ?? { tredzoSMC: true, gravityHybrid: true, nkb: true };
     const useTredzo   = strategies.tredzoSMC !== false;
     const useGravity  = strategies.gravityHybrid !== false;
+    const useNKB      = strategies.nkb !== false;
     const gravityThreshold = body.gravity_threshold ? Number(body.gravity_threshold) : 0.5;
     const easyWickReject = body.easy_wick_reject === true;
     const optionalSweep = body.optional_sweep === true;
@@ -655,6 +774,21 @@ Deno.serve(async (req) => {
           // If gravity gives a valid signal, or if tredzo is disabled/invalid, use gravity
           if (gravity.mandatoryOk || (!useTredzo)) {
              bestSignal = gravity;
+          }
+        }
+
+        if (useNKB) {
+          const nkb = calcNKB(candles);
+          if (nkb.signal !== 'HOLD') {
+             bestSignal = {
+               signal: nkb.signal,
+               score: 90,
+               mandatoryOk: true,
+               reason: `Neural Kernel Bands Breakout (${nkb.signal})`,
+               dynamicSL: nkb.signal === 'BUY' ? nkb.lower : nkb.upper,
+               dynamicTP1: nkb.signal === 'BUY' ? nkb.upper : nkb.lower,
+               dynamicTP2: undefined
+             };
           }
         }
 
@@ -734,7 +868,7 @@ Deno.serve(async (req) => {
         // Fetch user settings to check for API keys & autoTrade execution
         const { data: settings, error: settingsError } = await sbAdmin
           .from('user_settings')
-          .select('binance_api_key, binance_api_secret, trading_mode, use_testnet, position_size_pct, stop_loss_pct, take_profit_pct, enable_tredzo_smc, enable_gravity_hybrid, easy_wick_reject, optional_sweep')
+          .select('binance_api_key, binance_api_secret, trading_mode, use_testnet, position_size_pct, stop_loss_pct, take_profit_pct, enable_tredzo_smc, enable_gravity_hybrid, easy_wick_reject, optional_sweep, enable_nkb')
           .eq('user_id', user.id)
           .maybeSingle() as { data: UserSettings | null; error: any };
 
@@ -773,12 +907,15 @@ Deno.serve(async (req) => {
             }
             for (const signal of signals) {
               const isGravity = signal.reason.includes('Gravity Hybrid');
-              const strategyEnabled = isGravity
-                ? (settings?.enable_gravity_hybrid !== false)
-                : (settings?.enable_tredzo_smc !== false);
+              const isNKB     = signal.reason.includes('Neural Kernel Bands');
+              const strategyEnabled = isNKB
+                ? (settings?.enable_nkb !== false)
+                : isGravity
+                  ? (settings?.enable_gravity_hybrid !== false)
+                  : (settings?.enable_tredzo_smc !== false);
 
               if (!strategyEnabled) {
-                console.log(`[market-scanner] Skipping trade for ${signal.symbol}: ${isGravity ? 'Gravity Hybrid' : 'Tredzo SMC'} is disabled for user in database settings.`);
+                console.log(`[market-scanner] Skipping trade for ${signal.symbol}: strategy is disabled for user in database settings.`);
                 continue;
               }
 
