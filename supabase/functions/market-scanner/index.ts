@@ -294,7 +294,7 @@ function runTredzoScoring(candles: OHLCV[], scanType: 'gainer' | 'loser'): Tredz
   if (bullSweep)  bullScore += 20;
   if (bullReject) bullScore += 15;
   if (volOk)      bullScore += 10;
-  if (bTrend)     bullScore += 10;
+  if (scanType === 'loser' ? sTrend : bTrend) bullScore += 10;
   if (adxOk)      bullScore += 5;
   if (atrOk)      bullScore += 5;
 
@@ -318,7 +318,7 @@ function runTredzoScoring(candles: OHLCV[], scanType: 'gainer' | 'loser'): Tredz
   if (bearSweep)  bearScore += 20;
   if (bearReject) bearScore += 15;
   if (volOk)      bearScore += 10;
-  if (sTrend)     bearScore += 10;
+  if (scanType === 'gainer' ? bTrend : sTrend) bearScore += 10;
   if (adxOk)      bearScore += 5;
   if (atrOk)      bearScore += 5;
 
@@ -351,16 +351,16 @@ function runGravityHybridScoring(candles: OHLCV[], scanType: 'gainer' | 'loser',
 
   const basis = calcEMA_array(closes, 14);
   const sma24 = calcSMA_array(closes, 24);
-  const madArray = closes.map((c, i) => Math.abs(c - (sma24[i] ?? c)));
+  const madArray = closes.map((c, i) => isNaN(sma24[i]) ? 0 : Math.abs(c - sma24[i]));
   const mad = calcSMA_array(madArray, 24);
   const avgDollar = calcSMA_array(dollarVol, 50);
 
-  const vel = basis.map((b, i) => i >= 19 ? b - basis[i - 19] : 0);
-  const accel = vel.map((v, i) => i >= 1 ? v - vel[i - 1] : 0);
+  const vel = basis.map((b, i) => (i >= 19 && !isNaN(b) && !isNaN(basis[i - 19])) ? b - basis[i - 19] : 0);
+  const accel = vel.map((v, i) => (i >= 1 && !isNaN(v) && !isNaN(vel[i - 1])) ? v - vel[i - 1] : 0);
 
   const gravityArray = new Array(candles.length).fill(0);
   for (let i = 0; i < candles.length; i++) {
-    const m = mad[i] ?? 0;
+    const m = isNaN(mad[i]) ? 0 : mad[i];
     const a = accel[i] ?? 0;
     const normA = m > 0 ? (a / m) : 0;
     let g = i > 0 ? gravityArray[i - 1] : 0;
@@ -375,7 +375,7 @@ function runGravityHybridScoring(candles: OHLCV[], scanType: 'gainer' | 'loser',
   const currIdx = candles.length - 1;
   const curr = candles[currIdx];
   const g = gravityArray[currIdx];
-  const m = mad[currIdx] ?? 0;
+  const m = isNaN(mad[currIdx]) ? 0 : mad[currIdx];
   const b = basis[currIdx] ?? 0;
 
   const upper = b + m * (1.8 - 0.8 * Math.min(Math.abs(g) / 1.5, 1));
