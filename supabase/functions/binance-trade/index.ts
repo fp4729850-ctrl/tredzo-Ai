@@ -197,6 +197,26 @@ async function handleCreateOrder(
   apiKey: string, apiSecret: string, testnet: boolean, tradingMode: 'spot' | 'futures', body: any,
 ) {
   const { base, prefix } = resolveBase(testnet, tradingMode);
+
+  // Auto-Set Leverage and Margin Type to ISOLATED for Futures
+  if (tradingMode === 'futures') {
+    const sym = body.symbol!.toUpperCase();
+    try {
+      await signedFetch(`${base}${prefix}/leverage`, apiKey, apiSecret, {
+        symbol: sym, leverage: '10'
+      }, 'POST');
+    } catch (e: any) {
+      console.warn(`[binance-trade] Leverage warning: ${e.message}`);
+    }
+    try {
+      await signedFetch(`${base}${prefix}/marginType`, apiKey, apiSecret, {
+        symbol: sym, marginType: 'ISOLATED'
+      }, 'POST');
+    } catch (e: any) {
+      console.warn(`[binance-trade] MarginType warning: ${e.message}`);
+    }
+  }
+
   const params: Record<string, string> = {
     symbol: body.symbol!.toUpperCase(),
     side: body.side!,

@@ -604,6 +604,13 @@ async function executeAutoTrade(
       } catch (e) {
         console.warn(`[market-scanner] Could not set leverage for ${symbol}, it might already be set:`, (e as Error).message);
       }
+      try {
+        await signedPost(base, `${prefix}/marginType`, apiKey, apiSecret, {
+          symbol, marginType: 'ISOLATED'
+        });
+      } catch (e: any) {
+        console.log(`[market-scanner] MarginType Info: ${e.message}`);
+      }
     }
 
     // Calculate budget
