@@ -13,7 +13,7 @@ import {
   AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { TrendingUp, TrendingDown, RefreshCw, ScanLine, Zap, Radio, Pause, Play, CheckCircle2, Bot, Atom, SlidersHorizontal, Filter } from 'lucide-react';
+import { TrendingUp, TrendingDown, RefreshCw, ScanLine, Zap, Radio, Pause, Play, CheckCircle2, Bot, Atom, SlidersHorizontal, Filter, Save, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/db/supabase';
 import type { MarketScan, Signal } from '@/types/types';
@@ -201,6 +201,66 @@ export default function MarketScanPage() {
 
   const optionalSweepRef = useRef(optionalSweep);
   useEffect(() => { optionalSweepRef.current = optionalSweep; }, [optionalSweep]);
+
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  useEffect(() => {
+    const loadDbSettings = async () => {
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) {
+          const { data } = await supabase
+            .from('user_settings')
+            .select('take_profit_pct, stop_loss_pct')
+            .eq('user_id', user.id)
+            .maybeSingle();
+          if (data) {
+            if (data.take_profit_pct) setTpRoiPct(Number(data.take_profit_pct));
+            if (data.stop_loss_pct) setSlRoiPct(Number(data.stop_loss_pct));
+          }
+        }
+      } catch (e) {
+        console.error('Failed to load database settings:', e);
+      }
+    };
+    loadDbSettings();
+  }, []);
+
+  const saveTpSlToDb = async () => {
+    if (tpRoiPct <= 0 || slRoiPct <= 0) {
+      toast.error('TP and SL percentages must be greater than 0');
+      return;
+    }
+    setSavingSettings(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('User not authenticated');
+      
+      const { data: existing } = await supabase
+        .from('user_settings')
+        .select('*')
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      if (existing) {
+        const { error } = await supabase
+          .from('user_settings')
+          .update({ take_profit_pct: tpRoiPct, stop_loss_pct: slRoiPct })
+          .eq('user_id', user.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase
+          .from('user_settings')
+          .insert({ user_id: user.id, take_profit_pct: tpRoiPct, stop_loss_pct: slRoiPct });
+        if (error) throw error;
+      }
+      toast.success('TP/SL settings saved to account!', { icon: '💾' });
+    } catch (e) {
+      toast.error(`Failed to save settings: ${(e as Error).message}`);
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const [showAutoTradeConfirm, setShowAutoTradeConfirm] = useState(false);
   const [countdown, setCountdown] = useState(AUTO_REFRESH_SECS);
@@ -513,20 +573,32 @@ export default function MarketScanPage() {
                 <input
                   type="number"
                   value={tpRoiPct}
-                  onChange={(e) => setTpRoiPct(Math.max(1, Number(e.target.value)))} 
-                  className="w-8 bg-transparent border-none text-[11px] font-mono text-success text-center outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  min="1"
+                  onChange={(e) => setTpRoiPct(e.target.value ? Number(e.target.value) : 0.1)} 
+                  className="w-10 bg-transparent border-none text-[11px] font-mono text-success text-center outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  step="0.1"
+                  min="0.1"
                 />
                 <span className="text-[10px] text-muted-foreground mr-1">%</span>
                 <span className="text-[10px] text-muted-foreground border-l border-border/50 pl-1">SL</span>
                 <input
                   type="number"
                   value={slRoiPct}
-                  onChange={(e) => setSlRoiPct(Math.max(1, Number(e.target.value)))} 
-                  className="w-8 bg-transparent border-none text-[11px] font-mono text-destructive text-center outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  min="1"
+                  onChange={(e) => setSlRoiPct(e.target.value ? Number(e.target.value) : 0.1)} 
+                  className="w-10 bg-transparent border-none text-[11px] font-mono text-destructive text-center outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  step="0.1"
+                  min="0.1"
                 />
-                <span className="text-[10px] text-muted-foreground">%</span>
+                <span className="text-[10px] text-muted-foreground mr-1.5">%</span>
+                <Button 
+                  size="icon" 
+                  variant="ghost" 
+                  className="h-6 w-6 text-muted-foreground hover:text-primary rounded border border-border/50 shrink-0" 
+                  onClick={saveTpSlToDb}
+                  disabled={savingSettings}
+                  title="Save TP/SL settings to database"
+                >
+                  {savingSettings ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
+                </Button>
               </div>
             )}
 

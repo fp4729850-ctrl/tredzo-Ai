@@ -726,7 +726,7 @@ Deno.serve(async (req) => {
         // Fetch user settings to check for API keys & autoTrade execution
         const { data: settings, error: settingsError } = await sbAdmin
           .from('user_settings')
-          .select('binance_api_key, binance_api_secret, trading_mode, use_testnet, position_size_pct')
+          .select('binance_api_key, binance_api_secret, trading_mode, use_testnet, position_size_pct, stop_loss_pct, take_profit_pct')
           .eq('user_id', user.id)
           .maybeSingle() as { data: UserSettings | null; error: any };
 
@@ -764,7 +764,9 @@ Deno.serve(async (req) => {
               settings.trade_amount_usdt = customTradeAmount;
             }
             for (const signal of signals) {
-              const result = await executeAutoTrade(signal, settings, user.id, sbAdmin, tpRoiPct, slRoiPct);
+              const finalTp = body.tp_roi_pct ? Number(body.tp_roi_pct) : (settings?.take_profit_pct ? Number(settings.take_profit_pct) : 50);
+              const finalSl = body.sl_roi_pct ? Number(body.sl_roi_pct) : (settings?.stop_loss_pct ? Number(settings.stop_loss_pct) : 50);
+              const result = await executeAutoTrade(signal, settings, user.id, sbAdmin, finalTp, finalSl);
               tradeResults.push({ symbol: signal.symbol, ...result });
               await new Promise(r => setTimeout(r, 300));
             }
