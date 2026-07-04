@@ -122,7 +122,15 @@ async function roundToTickSize(base: string, prefix: string, sym: string, rawPri
     const rounded = Math.round(rawPrice / tick) * tick;
     return rounded.toFixed(decimals);
   } catch {
-    return rawPrice.toFixed(4);
+    // Dynamic decimal fallback to preserve correct precision for low-priced coins
+    let decimals = 4;
+    if (rawPrice >= 1000) decimals = 2;
+    else if (rawPrice >= 1) decimals = 4;
+    else if (rawPrice >= 0.1) decimals = 5;
+    else if (rawPrice >= 0.01) decimals = 6;
+    else if (rawPrice >= 0.001) decimals = 7;
+    else decimals = 8;
+    return rawPrice.toFixed(decimals);
   }
 }
 
