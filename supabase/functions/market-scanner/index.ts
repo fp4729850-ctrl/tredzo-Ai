@@ -186,14 +186,14 @@ function calcRollingStdev(vals: number[], period: number): number[] {
 function calcNKB(candles: OHLCV[]): { upper: number; lower: number; kernel: number; signal: 'BUY' | 'SELL' | 'HOLD' } {
   const n = candles.length;
   const closes = candles.map(c => c.close);
-  if (n < 60) return { upper: closes[n - 1], lower: closes[n - 1], kernel: closes[n - 1], signal: 'HOLD' };
+  if (n < 100) return { upper: closes[n - 1], lower: closes[n - 1], kernel: closes[n - 1], signal: 'HOLD' };
   
-  const atr = calcATR(candles, 14);
+  const atr = calcATR(candles, 55);
   const atrNorm = closes.map((c, i) => atr[i] / c);
-  const atrFactor = calcEMAArray(atrNorm, 14);
+  const atrFactor = calcEMAArray(atrNorm, 55);
   
-  const hBase = 8.0;
-  const kernelLookback = 30;
+  const hBase = 33.0;
+  const kernelLookback = 33;
   
   const nwRaw: number[] = new Array(n).fill(0);
   for (let t = kernelLookback; t < n; t++) {
@@ -220,8 +220,8 @@ function calcNKB(candles: OHLCV[]): { upper: number; lower: number; kernel: numb
   const upperBand = new Array(n).fill(0);
   const lowerBand = new Array(n).fill(0);
   for (let i = 0; i < n; i++) {
-    upperBand[i] = kernelMA[i] + 1.0 * sigma[i];
-    lowerBand[i] = kernelMA[i] - 1.0 * sigma[i];
+    upperBand[i] = kernelMA[i] + 3.3 * sigma[i];
+    lowerBand[i] = kernelMA[i] - 3.3 * sigma[i];
   }
   
   const states: number[] = new Array(n).fill(0);
