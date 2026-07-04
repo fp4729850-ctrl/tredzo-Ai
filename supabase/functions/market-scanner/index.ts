@@ -382,7 +382,7 @@ function runTredzoScoring(candles: OHLCV[], scanType: 'gainer' | 'loser', option
   const uWick = curr.high - Math.max(curr.open, curr.close);
   const lWick = Math.min(curr.open, curr.close) - curr.low;
 
-  const rejectMultiplier = options?.easyWickReject ? 1.0 : 1.4;
+  const rejectMultiplier = 1.4;
   const bullTouch  = bullZone ? curr.high >= bullZone.bot && curr.low <= bullZone.top : false;
   const bullSweep  = bullZone ? curr.low < bullZone.bot && curr.close > bullZone.bot : false;
   const bullReject = lWick / safe >= rejectMultiplier;
@@ -409,13 +409,13 @@ function runTredzoScoring(candles: OHLCV[], scanType: 'gainer' | 'loser', option
   if (adxOk)      bullScore += 5;
   if (atrOk)      bullScore += 5;
 
-  const bullSweepOk = options?.optionalSweep ? true : bullSweep;
+  const bullSweepOk = bullSweep;
   if (scanType === 'loser' && bullScore >= 80 && bullTouch && bullSweepOk && bullReject) {
     const sl   = bullZone!.bot - atr * 0.5;
     const risk = price - sl;
     const parts = [
       isDump      && `Dump ${pctChg.toFixed(1)}%`,
-      (!options?.optionalSweep && bullSweep) && 'Liq.Sweep',
+      bullSweep   && 'Liq.Sweep',
       bullReject  && 'Rejection',
       volOk       && 'Vol Spike',
     ].filter(Boolean).join(' · ');
@@ -434,7 +434,7 @@ function runTredzoScoring(candles: OHLCV[], scanType: 'gainer' | 'loser', option
   if (adxOk)      bearScore += 5;
   if (atrOk)      bearScore += 5;
 
-  const bearSweepOk = options?.optionalSweep ? true : bearSweep;
+  const bearSweepOk = bearSweep;
   if (scanType === 'gainer' && bearScore >= 80 && bearTouch && bearSweepOk && bearReject) {
     const sl   = bearZone!.top + atr * 0.5;
     const risk = sl - price;

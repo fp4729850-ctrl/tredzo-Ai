@@ -544,58 +544,7 @@ export default function MarketScanPage() {
                   className="scale-[0.55] origin-right ml-1 data-[state=unchecked]:bg-muted-foreground/30"
                 />
               </div>
-              {enableTredzoSMC && (
-                <>
-                  <div 
-                    className={cn(
-                      'flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer',
-                      easyWickReject 
-                        ? 'border-orange-500/40 text-orange-500 bg-orange-500/5' 
-                        : 'border-border text-muted-foreground bg-muted/20 hover:border-orange-500/30'
-                    )}
-                    onClick={() => {
-                      const val = !easyWickReject;
-                      setEasyWickReject(val);
-                      updateSettingInDb('easy_wick_reject', val);
-                    }}
-                  >
-                    <SlidersHorizontal className={cn("h-2.5 w-2.5", easyWickReject ? "text-orange-500" : "text-muted-foreground")} /> 
-                    Easy Wick Reject
-                    <Switch 
-                      checked={easyWickReject} 
-                      onCheckedChange={(val) => {
-                        setEasyWickReject(val);
-                        updateSettingInDb('easy_wick_reject', val);
-                      }}
-                      className="scale-[0.55] origin-right ml-1 data-[state=unchecked]:bg-muted-foreground/30"
-                    />
-                  </div>
-                  <div 
-                    className={cn(
-                      'flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer',
-                      optionalSweep 
-                        ? 'border-blue-500/40 text-blue-500 bg-blue-500/5' 
-                        : 'border-border text-muted-foreground bg-muted/20 hover:border-blue-500/30'
-                    )}
-                    onClick={() => {
-                      const val = !optionalSweep;
-                      setOptionalSweep(val);
-                      updateSettingInDb('optional_sweep', val);
-                    }}
-                  >
-                    <Filter className={cn("h-2.5 w-2.5", optionalSweep ? "text-blue-500" : "text-muted-foreground")} /> 
-                    Optional Sweep
-                    <Switch 
-                      checked={optionalSweep} 
-                      onCheckedChange={(val) => {
-                        setOptionalSweep(val);
-                        updateSettingInDb('optional_sweep', val);
-                      }}
-                      className="scale-[0.55] origin-right ml-1 data-[state=unchecked]:bg-muted-foreground/30"
-                    />
-                  </div>
-                </>
-              )}
+              {/* Tredzo SMC is forced to strict mode (mandatory sweep, 1.4x rejection wick) */}
               <div 
                 className={cn(
                   'flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer',
