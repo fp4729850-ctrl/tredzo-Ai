@@ -211,12 +211,16 @@ export default function MarketScanPage() {
         if (user) {
           const { data } = await supabase
             .from('user_settings')
-            .select('take_profit_pct, stop_loss_pct')
+            .select('take_profit_pct, stop_loss_pct, enable_tredzo_smc, enable_gravity_hybrid, easy_wick_reject, optional_sweep')
             .eq('user_id', user.id)
             .maybeSingle();
           if (data) {
             if (data.take_profit_pct) setTpRoiPct(Number(data.take_profit_pct));
             if (data.stop_loss_pct) setSlRoiPct(Number(data.stop_loss_pct));
+            if (data.enable_tredzo_smc !== undefined) setEnableTredzoSMC(data.enable_tredzo_smc);
+            if (data.enable_gravity_hybrid !== undefined) setEnableGravityHybrid(data.enable_gravity_hybrid);
+            if (data.easy_wick_reject !== undefined) setEasyWickReject(data.easy_wick_reject);
+            if (data.optional_sweep !== undefined) setOptionalSweep(data.optional_sweep);
           }
         }
       } catch (e) {
@@ -259,6 +263,20 @@ export default function MarketScanPage() {
       toast.error(`Failed to save settings: ${(e as Error).message}`);
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const updateSettingInDb = async (column: string, value: boolean) => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      
+      await supabase
+        .from('user_settings')
+        .update({ [column]: value })
+        .eq('user_id', user.id);
+    } catch (e) {
+      console.error(`Failed to update setting in database (${column}):`, e);
     }
   };
 
@@ -446,13 +464,20 @@ export default function MarketScanPage() {
                     ? 'border-primary/40 text-primary bg-primary/5' 
                     : 'border-border text-muted-foreground bg-muted/20 hover:border-primary/30'
                 )}
-                onClick={() => setEnableTredzoSMC(!enableTredzoSMC)}
+                onClick={() => {
+                  const val = !enableTredzoSMC;
+                  setEnableTredzoSMC(val);
+                  updateSettingInDb('enable_tredzo_smc', val);
+                }}
               >
                 <Zap className={cn("h-2.5 w-2.5", enableTredzoSMC ? "text-primary" : "text-muted-foreground")} /> 
                 Tredzo SMC
                 <Switch 
                   checked={enableTredzoSMC} 
-                  onCheckedChange={setEnableTredzoSMC}
+                  onCheckedChange={(val) => {
+                    setEnableTredzoSMC(val);
+                    updateSettingInDb('enable_tredzo_smc', val);
+                  }}
                   className="scale-[0.55] origin-right ml-1 data-[state=unchecked]:bg-muted-foreground/30"
                 />
               </div>
@@ -465,13 +490,20 @@ export default function MarketScanPage() {
                         ? 'border-orange-500/40 text-orange-500 bg-orange-500/5' 
                         : 'border-border text-muted-foreground bg-muted/20 hover:border-orange-500/30'
                     )}
-                    onClick={() => setEasyWickReject(!easyWickReject)}
+                    onClick={() => {
+                      const val = !easyWickReject;
+                      setEasyWickReject(val);
+                      updateSettingInDb('easy_wick_reject', val);
+                    }}
                   >
                     <SlidersHorizontal className={cn("h-2.5 w-2.5", easyWickReject ? "text-orange-500" : "text-muted-foreground")} /> 
                     Easy Wick Reject
                     <Switch 
                       checked={easyWickReject} 
-                      onCheckedChange={setEasyWickReject}
+                      onCheckedChange={(val) => {
+                        setEasyWickReject(val);
+                        updateSettingInDb('easy_wick_reject', val);
+                      }}
                       className="scale-[0.55] origin-right ml-1 data-[state=unchecked]:bg-muted-foreground/30"
                     />
                   </div>
@@ -482,13 +514,20 @@ export default function MarketScanPage() {
                         ? 'border-blue-500/40 text-blue-500 bg-blue-500/5' 
                         : 'border-border text-muted-foreground bg-muted/20 hover:border-blue-500/30'
                     )}
-                    onClick={() => setOptionalSweep(!optionalSweep)}
+                    onClick={() => {
+                      const val = !optionalSweep;
+                      setOptionalSweep(val);
+                      updateSettingInDb('optional_sweep', val);
+                    }}
                   >
                     <Filter className={cn("h-2.5 w-2.5", optionalSweep ? "text-blue-500" : "text-muted-foreground")} /> 
                     Optional Sweep
                     <Switch 
                       checked={optionalSweep} 
-                      onCheckedChange={setOptionalSweep}
+                      onCheckedChange={(val) => {
+                        setOptionalSweep(val);
+                        updateSettingInDb('optional_sweep', val);
+                      }}
                       className="scale-[0.55] origin-right ml-1 data-[state=unchecked]:bg-muted-foreground/30"
                     />
                   </div>
@@ -501,13 +540,20 @@ export default function MarketScanPage() {
                     ? 'border-purple-500/40 text-purple-500 bg-purple-500/5' 
                     : 'border-border text-muted-foreground bg-muted/20 hover:border-purple-500/30'
                 )}
-                onClick={() => setEnableGravityHybrid(!enableGravityHybrid)}
+                onClick={() => {
+                  const val = !enableGravityHybrid;
+                  setEnableGravityHybrid(val);
+                  updateSettingInDb('enable_gravity_hybrid', val);
+                }}
               >
                 <Atom className={cn("h-2.5 w-2.5", enableGravityHybrid ? "text-purple-500" : "text-muted-foreground")} /> 
                 Gravity Hybrid
                 <Switch 
                   checked={enableGravityHybrid} 
-                  onCheckedChange={setEnableGravityHybrid}
+                  onCheckedChange={(val) => {
+                    setEnableGravityHybrid(val);
+                    updateSettingInDb('enable_gravity_hybrid', val);
+                  }}
                   className="scale-[0.55] origin-right ml-1 data-[state=unchecked]:bg-muted-foreground/30"
                 />
               </div>

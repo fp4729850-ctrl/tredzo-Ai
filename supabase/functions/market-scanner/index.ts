@@ -726,7 +726,7 @@ Deno.serve(async (req) => {
         // Fetch user settings to check for API keys & autoTrade execution
         const { data: settings, error: settingsError } = await sbAdmin
           .from('user_settings')
-          .select('binance_api_key, binance_api_secret, trading_mode, use_testnet, position_size_pct, stop_loss_pct, take_profit_pct')
+          .select('binance_api_key, binance_api_secret, trading_mode, use_testnet, position_size_pct, stop_loss_pct, take_profit_pct, enable_tredzo_smc, enable_gravity_hybrid, easy_wick_reject, optional_sweep')
           .eq('user_id', user.id)
           .maybeSingle() as { data: UserSettings | null; error: any };
 
@@ -764,6 +764,16 @@ Deno.serve(async (req) => {
               settings.trade_amount_usdt = customTradeAmount;
             }
             for (const signal of signals) {
+              const isGravity = signal.reason.includes('Gravity Hybrid');
+              const strategyEnabled = isGravity
+                ? (settings?.enable_gravity_hybrid !== false)
+                : (settings?.enable_tredzo_smc !== false);
+
+              if (!strategyEnabled) {
+                console.log(`[market-scanner] Skipping trade for ${signal.symbol}: ${isGravity ? 'Gravity Hybrid' : 'Tredzo SMC'} is disabled for user in database settings.`);
+                continue;
+              }
+
               const finalTp = body.tp_roi_pct ? Number(body.tp_roi_pct) : (settings?.take_profit_pct ? Number(settings.take_profit_pct) : 50);
               const finalSl = body.sl_roi_pct ? Number(body.sl_roi_pct) : (settings?.stop_loss_pct ? Number(settings.stop_loss_pct) : 50);
               const result = await executeAutoTrade(signal, settings, user.id, sbAdmin, finalTp, finalSl);
