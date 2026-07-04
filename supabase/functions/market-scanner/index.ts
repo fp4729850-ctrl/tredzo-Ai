@@ -45,6 +45,11 @@ interface UserSettings {
   position_size_pct?: number;
   trade_amount_usdt?: number;
   trailing_sl_percent?: number;
+  enable_nkb?: boolean;
+  enable_gravity_hybrid?: boolean;
+  enable_tredzo_smc?: boolean;
+  take_profit_pct?: number;
+  stop_loss_pct?: number;
 }
 
 // ─── Binance Signing ──────────────────────────────────────────────────────────
@@ -135,27 +140,6 @@ async function roundToTickSize(base: string, prefix: string, sym: string, rawPri
 }
 
 // ─── Neural Kernel Bands Helpers ────────────────────────────────────────────────
-function calcATR(candles: OHLCV[], period: number): number[] {
-  const n = candles.length;
-  const tr: number[] = [0];
-  for (let i = 1; i < n; i++) {
-    tr.push(Math.max(
-      candles[i].high - candles[i].low,
-      Math.abs(candles[i].high - candles[i - 1].close),
-      Math.abs(candles[i].low - candles[i - 1].close)
-    ));
-  }
-  const atr: number[] = new Array(n).fill(0);
-  if (n <= period) return atr;
-  let trSum = 0;
-  for (let i = 1; i <= period; i++) trSum += tr[i];
-  atr[period] = trSum / period;
-  for (let i = period + 1; i < n; i++) {
-    atr[i] = (atr[i - 1] * (period - 1) + tr[i]) / period;
-  }
-  return atr;
-}
-
 function calcEMAArray(vals: number[], period: number): number[] {
   const n = vals.length;
   const ema: number[] = new Array(n).fill(0);
@@ -761,7 +745,20 @@ Deno.serve(async (req) => {
         const volume    = parseFloat(ticker.quoteVolume);
         const candles   = await fetchKlines(ticker.symbol, timeframe);
         
-        let bestSignal = { signal: 'HOLD', score: 0, mandatoryOk: false, reason: 'Strategy Disabled', dynamicSL: undefined as number|undefined, dynamicTP1: undefined as number|undefined, dynamicTP2: undefined as number|undefined };
+        let bestSignal: {
+          signal: string;
+          score: number;
+          mandatoryOk: boolean;
+          reason: string;
+          dynamicSL?: number;
+          dynamicTP1?: number;
+          dynamicTP2?: number;
+        } = {
+          signal: 'HOLD',
+          score: 0,
+          mandatoryOk: false,
+          reason: 'Strategy Disabled'
+        };
         
         if (useTredzo) {
           const tredzo = runTredzoScoring(candles, type, { easyWickReject, optionalSweep });
@@ -906,8 +903,8 @@ Deno.serve(async (req) => {
               settings.trade_amount_usdt = customTradeAmount;
             }
             for (const signal of signals) {
-              const isGravity = signal.reason.includes('Gravity Hybrid');
-              const isNKB     = signal.reason.includes('Neural Kernel Bands');
+              const isGravity = signal.tredzo_reason.includes('Gravity Hybrid');
+              const isNKB     = signal.tredzo_reason.includes('Neural Kernel Bands');
               const strategyEnabled = isNKB
                 ? (settings?.enable_nkb !== false)
                 : isGravity
