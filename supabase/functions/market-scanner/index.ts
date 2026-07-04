@@ -233,7 +233,7 @@ interface TredzoResult {
   dynamicSL?: number; dynamicTP1?: number; dynamicTP2?: number;
 }
 
-function runTredzoScoring(candles: OHLCV[], scanType: 'gainer' | 'loser'): TredzoResult {
+function runTredzoScoring(candles: OHLCV[], scanType: 'gainer' | 'loser', options?: { easyWickReject?: boolean; optionalSweep?: boolean }): TredzoResult {
   const HOLD = (r: string): TredzoResult => ({ signal: 'HOLD', score: 0, mandatoryOk: false, reason: r });
   if (candles.length < 60) return HOLD('Not enough data');
 
@@ -272,12 +272,13 @@ function runTredzoScoring(candles: OHLCV[], scanType: 'gainer' | 'loser'): Tredz
   const uWick = curr.high - Math.max(curr.open, curr.close);
   const lWick = Math.min(curr.open, curr.close) - curr.low;
 
+  const rejectMultiplier = options?.easyWickReject ? 1.0 : 1.4;
   const bullTouch  = bullZone ? curr.high >= bullZone.bot && curr.low <= bullZone.top : false;
   const bullSweep  = bullZone ? curr.low < bullZone.bot && curr.close > bullZone.bot : false;
-  const bullReject = lWick / safe >= 1.4;
+  const bullReject = lWick / safe >= rejectMultiplier;
   const bearTouch  = bearZone ? curr.high >= bearZone.bot && curr.low <= bearZone.top : false;
   const bearSweep  = bearZone ? curr.high > bearZone.top && curr.close < bearZone.top : false;
-  const bearReject = uWick / safe >= 1.4;
+  const bearReject = uWick / safe >= rejectMultiplier;
 
   const adxOk  = adx > 25;
   const atrOk  = atr > atrMa * 0.9;
@@ -298,12 +299,13 @@ function runTredzoScoring(candles: OHLCV[], scanType: 'gainer' | 'loser'): Tredz
   if (adxOk)      bullScore += 5;
   if (atrOk)      bullScore += 5;
 
-  if (scanType === 'loser' && bullScore >= 80 && bullTouch && bullSweep && bullReject) {
+  const bullSweepOk = options?.optionalSweep ? true : bullSweep;
+  if (scanType === 'loser' && bullScore >= 80 && bullTouch && bullSweepOk && bullReject) {
     const sl   = bullZone!.bot - atr * 0.5;
     const risk = price - sl;
     const parts = [
       isDump      && `Dump ${pctChg.toFixed(1)}%`,
-      bullSweep   && 'Liq.Sweep',
+      (!options?.optionalSweep && bullSweep) && 'Liq.Sweep',
       bullReject  && 'Rejection',
       volOk       && 'Vol Spike',
     ].filter(Boolean).join(' · ');
@@ -322,12 +324,13 @@ function runTredzoScoring(candles: OHLCV[], scanType: 'gainer' | 'loser'): Tredz
   if (adxOk)      bearScore += 5;
   if (atrOk)      bearScore += 5;
 
-  if (scanType === 'gainer' && bearScore >= 80 && bearTouch && bearSweep && bearReject) {
+  const bearSweepOk = options?.optionalSweep ? true : bearSweep;
+  if (scanType === 'gainer' && bearScore >= 80 && bearTouch && bearSweepOk && bearReject) {
     const sl   = bearZone!.top + atr * 0.5;
     const risk = sl - price;
     const parts = [
       isPump      && `Pump ${pctChg.toFixed(1)}%`,
-      bearSweep   && 'Liq.Sweep',
+      (!options?.optionalSweep && bearSweep) && 'Liq.Sweep',
       bearReject  && 'Rejection',
       volOk       && 'Vol Spike',
     ].filter(Boolean).join(' · ');
@@ -588,6 +591,8 @@ Deno.serve(async (req) => {
     const useTredzo   = strategies.tredzoSMC !== false;
     const useGravity  = strategies.gravityHybrid !== false;
     const gravityThreshold = body.gravity_threshold ? Number(body.gravity_threshold) : 0.5;
+    const easyWickReject = body.easy_wick_reject === true;
+    const optionalSweep = body.optional_sweep === true;
     const tpRoiPct = body.tp_roi_pct ? Number(body.tp_roi_pct) : 50;
     const slRoiPct = body.sl_roi_pct ? Number(body.sl_roi_pct) : 50;
 
@@ -632,7 +637,7 @@ Deno.serve(async (req) => {
         let bestSignal = { signal: 'HOLD', score: 0, mandatoryOk: false, reason: 'Strategy Disabled', dynamicSL: undefined as number|undefined, dynamicTP1: undefined as number|undefined, dynamicTP2: undefined as number|undefined };
         
         if (useTredzo) {
-          const tredzo = runTredzoScoring(candles, type);
+          const tredzo = runTredzoScoring(candles, type, { easyWickReject, optionalSweep });
           if (tredzo.mandatoryOk) bestSignal = tredzo;
           else bestSignal = tredzo;
         }

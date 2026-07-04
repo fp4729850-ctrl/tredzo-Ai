@@ -13,7 +13,7 @@ import {
   AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { TrendingUp, TrendingDown, RefreshCw, ScanLine, Zap, Radio, Pause, Play, CheckCircle2, Bot, Atom } from 'lucide-react';
+import { TrendingUp, TrendingDown, RefreshCw, ScanLine, Zap, Radio, Pause, Play, CheckCircle2, Bot, Atom, SlidersHorizontal, Filter } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/db/supabase';
 import type { MarketScan, Signal } from '@/types/types';
@@ -168,6 +168,14 @@ export default function MarketScanPage() {
     return stored === null ? true : stored === 'true';
   });
   const [gravityThreshold, setGravityThreshold] = useState(() => Number(localStorage.getItem('marketScan_gravityThreshold')) || 0.5);
+  const [easyWickReject, setEasyWickReject] = useState(() => {
+    const stored = localStorage.getItem('marketScan_easyWickReject');
+    return stored === null ? false : stored === 'true';
+  });
+  const [optionalSweep, setOptionalSweep] = useState(() => {
+    const stored = localStorage.getItem('marketScan_optionalSweep');
+    return stored === null ? false : stored === 'true';
+  });
   const [tradeAmountUsdt, setTradeAmountUsdt] = useState(() => Number(localStorage.getItem('marketScan_tradeAmount')) || 20);
   const [tpRoiPct, setTpRoiPct] = useState(() => Number(localStorage.getItem('marketScan_tpRoiPct')) || 50);
   const [slRoiPct, setSlRoiPct] = useState(() => Number(localStorage.getItem('marketScan_slRoiPct')) || 50);
@@ -187,6 +195,12 @@ export default function MarketScanPage() {
   
   const gravityThresholdRef = useRef(gravityThreshold);
   useEffect(() => { gravityThresholdRef.current = gravityThreshold; }, [gravityThreshold]);
+  
+  const easyWickRejectRef = useRef(easyWickReject);
+  useEffect(() => { easyWickRejectRef.current = easyWickReject; }, [easyWickReject]);
+
+  const optionalSweepRef = useRef(optionalSweep);
+  useEffect(() => { optionalSweepRef.current = optionalSweep; }, [optionalSweep]);
 
   const [showAutoTradeConfirm, setShowAutoTradeConfirm] = useState(false);
   const [countdown, setCountdown] = useState(AUTO_REFRESH_SECS);
@@ -226,17 +240,18 @@ export default function MarketScanPage() {
     fetchLivePositions();
   }, [fetchRecentSignals, fetchLivePositions]);
 
-  // Sync preferences to localStorage
   useEffect(() => {
     localStorage.setItem('marketScan_timeframe', timeframe);
     localStorage.setItem('marketScan_autoTrade', String(autoTrade));
     localStorage.setItem('marketScan_enableTredzoSMC', String(enableTredzoSMC));
     localStorage.setItem('marketScan_enableGravityHybrid', String(enableGravityHybrid));
     localStorage.setItem('marketScan_gravityThreshold', String(gravityThreshold));
+    localStorage.setItem('marketScan_easyWickReject', String(easyWickReject));
+    localStorage.setItem('marketScan_optionalSweep', String(optionalSweep));
     localStorage.setItem('marketScan_tradeAmount', String(tradeAmountUsdt));
     localStorage.setItem('marketScan_tpRoiPct', String(tpRoiPct));
     localStorage.setItem('marketScan_slRoiPct', String(slRoiPct));
-  }, [timeframe, autoTrade, enableTredzoSMC, enableGravityHybrid, gravityThreshold, tradeAmountUsdt, tpRoiPct, slRoiPct]);
+  }, [timeframe, autoTrade, enableTredzoSMC, enableGravityHybrid, gravityThreshold, easyWickReject, optionalSweep, tradeAmountUsdt, tpRoiPct, slRoiPct]);
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const timeframeRef = useRef(timeframe);
   useEffect(() => { timeframeRef.current = timeframe; }, [timeframe]);
@@ -265,6 +280,8 @@ export default function MarketScanPage() {
           gravityHybrid: enableGravityHybridRef.current 
         },
         gravity_threshold: gravityThresholdRef.current,
+        easy_wick_reject: easyWickRejectRef.current,
+        optional_sweep: optionalSweepRef.current,
         tp_roi_pct: tpRoiPctRef.current,
         sl_roi_pct: slRoiPctRef.current
       },
@@ -379,6 +396,44 @@ export default function MarketScanPage() {
                   className="scale-[0.55] origin-right ml-1 data-[state=unchecked]:bg-muted-foreground/30"
                 />
               </div>
+              {enableTredzoSMC && (
+                <>
+                  <div 
+                    className={cn(
+                      'flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer',
+                      easyWickReject 
+                        ? 'border-orange-500/40 text-orange-500 bg-orange-500/5' 
+                        : 'border-border text-muted-foreground bg-muted/20 hover:border-orange-500/30'
+                    )}
+                    onClick={() => setEasyWickReject(!easyWickReject)}
+                  >
+                    <SlidersHorizontal className={cn("h-2.5 w-2.5", easyWickReject ? "text-orange-500" : "text-muted-foreground")} /> 
+                    Easy Wick Reject
+                    <Switch 
+                      checked={easyWickReject} 
+                      onCheckedChange={setEasyWickReject}
+                      className="scale-[0.55] origin-right ml-1 data-[state=unchecked]:bg-muted-foreground/30"
+                    />
+                  </div>
+                  <div 
+                    className={cn(
+                      'flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer',
+                      optionalSweep 
+                        ? 'border-blue-500/40 text-blue-500 bg-blue-500/5' 
+                        : 'border-border text-muted-foreground bg-muted/20 hover:border-blue-500/30'
+                    )}
+                    onClick={() => setOptionalSweep(!optionalSweep)}
+                  >
+                    <Filter className={cn("h-2.5 w-2.5", optionalSweep ? "text-blue-500" : "text-muted-foreground")} /> 
+                    Optional Sweep
+                    <Switch 
+                      checked={optionalSweep} 
+                      onCheckedChange={setOptionalSweep}
+                      className="scale-[0.55] origin-right ml-1 data-[state=unchecked]:bg-muted-foreground/30"
+                    />
+                  </div>
+                </>
+              )}
               <div 
                 className={cn(
                   'flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer',
