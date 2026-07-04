@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils';
 import { supabase } from '@/db/supabase';
 import type { MarketScan, Signal } from '@/types/types';
 import { toast } from 'sonner';
-import { getSignals, fetchBinancePositions } from '@/services/api';
+import { getSignals, fetchBinancePositions, callBinanceTrade } from '@/services/api';
 
 const AUTO_REFRESH_SECS = 30;
 
@@ -277,6 +277,59 @@ export default function MarketScanPage() {
         .eq('user_id', user.id);
     } catch (e) {
       console.error(`Failed to update setting in database (${column}):`, e);
+    }
+  };
+
+  const [closingSymbols, setClosingSymbols] = useState<Record<string, boolean>>({});
+
+  const handleClosePosition = async (symbol: string, amt: number) => {
+    if (amt === 0) return;
+    const side = amt > 0 ? 'SELL' : 'BUY';
+    const absQty = Math.abs(amt);
+    
+    setClosingSymbols(prev => ({ ...prev, [symbol]: true }));
+    try {
+      const { error } = await callBinanceTrade({
+        action: 'create-order',
+        symbol,
+        side,
+        type: 'MARKET',
+        quantity: absQty,
+        tradingMode: 'futures',
+        reduceOnly: true
+      });
+      if (error) {
+        toast.error(`Failed to close position: ${error}`);
+      } else {
+        toast.success(`Closed position for ${symbol}!`, { icon: '🚀' });
+        
+        try {
+          const { data: openTrades } = await supabase
+            .from('trades')
+            .select('id')
+            .eq('symbol', symbol)
+            .eq('status', 'open');
+          
+          if (openTrades && openTrades.length > 0) {
+            for (const t of openTrades) {
+              await supabase
+                .from('trades')
+                .update({ status: 'closed', closed_at: new Date().toISOString() })
+                .eq('id', t.id);
+            }
+          }
+        } catch (dbErr) {
+          console.error("Failed to update database trade log:", dbErr);
+        }
+
+        setTimeout(() => {
+          fetchLivePositions();
+        }, 1200);
+      }
+    } catch (e) {
+      toast.error(`Error: ${(e as Error).message}`);
+    } finally {
+      setClosingSymbols(prev => ({ ...prev, [symbol]: false }));
     }
   };
 
@@ -892,12 +945,13 @@ export default function MarketScanPage() {
                     <th className="px-4 py-3 font-semibold">Entry Price</th>
                     <th className="px-4 py-3 font-semibold">Mark Price</th>
                     <th className="px-4 py-3 font-semibold text-right">Unrealized PnL (USDT)</th>
+                    <th className="px-4 py-3 font-semibold text-center">Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   {livePositions.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="text-center py-6 text-sm text-muted-foreground">
+                      <td colSpan={6} className="text-center py-6 text-sm text-muted-foreground">
                         No active trades currently open on Binance.
                       </td>
                     </tr>
@@ -905,6 +959,9 @@ export default function MarketScanPage() {
                     livePositions.map((pos, idx) => {
                       const pnl = parseFloat(pos.unRealizedProfit);
                       const isProfit = pnl > 0;
+                      const amt = parseFloat(pos.positionAmt);
+                      const symbol = pos.symbol;
+                      const isClosing = closingSymbols[symbol] === true;
                       return (
                         <tr key={idx} className="border-b border-border/40 hover:bg-muted/10 transition-colors">
                           <td className="px-4 py-3 text-sm font-bold font-mono text-foreground">
@@ -921,6 +978,17 @@ export default function MarketScanPage() {
                           </td>
                           <td className={cn("px-4 py-3 text-right font-mono font-bold", isProfit ? "text-success" : "text-destructive")}>
                             {isProfit ? '+' : ''}{pnl.toFixed(4)} USDT
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              className="h-7 text-[10px] px-2.5 gap-1"
+                              onClick={() => handleClosePosition(symbol, amt)}
+                              disabled={isClosing}
+                            >
+                              {isClosing ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Close'}
+                            </Button>
                           </td>
                         </tr>
                       );

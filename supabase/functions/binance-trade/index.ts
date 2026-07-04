@@ -207,6 +207,9 @@ async function handleCreateOrder(
     params.price = String(body.price);
     params.timeInForce = 'GTC';
   }
+  if (body.reduceOnly !== undefined) {
+    params.reduceOnly = String(body.reduceOnly);
+  }
   // Futures requires positionSide for hedge mode (default: BOTH for one-way mode)
   if (tradingMode === 'futures') {
     params.positionSide = 'BOTH';

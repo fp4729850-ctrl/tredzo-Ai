@@ -259,6 +259,8 @@ export async function callBinanceTrade(payload: {
   quantity?: number;
   price?: number;
   orderId?: number;
+  tradingMode?: 'spot' | 'futures';
+  reduceOnly?: boolean;
 }): Promise<{ data?: unknown; error?: string }> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return { error: 'Not authenticated' };
