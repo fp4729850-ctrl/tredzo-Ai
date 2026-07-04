@@ -515,9 +515,9 @@ async function executeAutoTrade(
 
     // Dynamic ROI TP and SL
     if (isFutures) {
-      // e.g. 50% ROI on margin at 10x leverage means 5% price movement (0.05)
-      const tpMovePercent = tpRoiPct / 10 / 100;
-      const slMovePercent = slRoiPct / 10 / 100;
+      // Direct price percentage movement (e.g. 15% input means 15% price movement)
+      const tpMovePercent = tpRoiPct / 100;
+      const slMovePercent = slRoiPct / 100;
       
       const tpOffset = item.price * tpMovePercent;
       const slOffset = item.price * slMovePercent;
