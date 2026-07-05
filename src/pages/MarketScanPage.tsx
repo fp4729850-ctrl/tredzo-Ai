@@ -728,16 +728,7 @@ export default function MarketScanPage() {
             
             {/* Redundant global TP/SL configs removed in favor of strategy-specific configurations */}
 
-            <Select value={timeframe} onValueChange={setTimeframe}>
-              <SelectTrigger className="h-9 w-24 border-border bg-input text-sm">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {['1m', '5m', '15m', '1h', '4h', '1d'].map(tf => (
-                  <SelectItem key={tf} value={tf}>{tf}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {/* Redundant global timeframe selector removed in favor of strategy-specific configurations */}
 
             <Button size="sm" onClick={handleScan} disabled={scanning} className="h-9 gap-2">
               {scanning ? (
