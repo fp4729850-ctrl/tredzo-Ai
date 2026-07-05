@@ -34,6 +34,7 @@ interface ScanItem {
   confidence: number; timeframe: string; scanned_at: string;
   tredzo_score: number; tredzo_reason: string; mandatory_ok: boolean;
   dynamic_sl?: number; dynamic_tp1?: number; dynamic_tp2?: number;
+  used_strategy?: 'tredzo' | 'gravity' | 'nkb';
 }
 
 interface UserSettings {
@@ -50,6 +51,15 @@ interface UserSettings {
   enable_tredzo_smc?: boolean;
   take_profit_pct?: number;
   stop_loss_pct?: number;
+  tredzo_timeframe?: string;
+  tredzo_tp?: number;
+  tredzo_sl?: number;
+  gravity_timeframe?: string;
+  gravity_tp?: number;
+  gravity_sl?: number;
+  nkb_timeframe?: string;
+  nkb_tp?: number;
+  nkb_sl?: number;
 }
 
 // ─── Binance Signing ──────────────────────────────────────────────────────────
@@ -700,19 +710,52 @@ Deno.serve(async (req) => {
 
   try {
     const body        = await req.json().catch(() => ({}));
-    const timeframe   = body.timeframe ?? '1h';
     const topN        = body.top_n ?? 15;
     const autoTrade   = body.auto_trade === true;
     const customTradeAmount = body.trade_amount_usdt ? Number(body.trade_amount_usdt) : null;
-    const strategies  = body.strategies ?? { tredzoSMC: true, gravityHybrid: true, nkb: true };
-    const useTredzo   = strategies.tredzoSMC !== false;
-    const useGravity  = strategies.gravityHybrid !== false;
-    const useNKB      = strategies.nkb !== false;
-    const gravityThreshold = body.gravity_threshold ? Number(body.gravity_threshold) : 0.5;
-    const easyWickReject = body.easy_wick_reject === true;
-    const optionalSweep = body.optional_sweep === true;
-    const tpRoiPct = body.tp_roi_pct ? Number(body.tp_roi_pct) : 50;
-    const slRoiPct = body.sl_roi_pct ? Number(body.sl_roi_pct) : 50;
+
+    // Decode JWT token early
+    const authHeader = req.headers.get('Authorization') || req.headers.get('authorization') || '';
+    const token = authHeader.replace('Bearer ', '');
+    if (!token) {
+      return new Response(JSON.stringify({ error: 'Missing authorization token' }), {
+        status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    let userId = '';
+    try {
+      const payload = JSON.parse(atob(token.split('.')[1]));
+      userId = payload.sub;
+    } catch {
+      return new Response(JSON.stringify({ error: 'Invalid token' }), {
+        status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const sbAdmin = createClient(
+      Deno.env.get('SUPABASE_URL') ?? '',
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+    );
+
+    const { data: settings, error: settingsError } = await sbAdmin
+      .from('user_settings')
+      .select('*')
+      .eq('user_id', userId)
+      .maybeSingle() as { data: UserSettings | null; error: any };
+
+    if (settingsError) {
+      console.error('[market-scanner] Settings query error:', settingsError);
+    }
+
+    const useTredzo   = settings?.enable_tredzo_smc !== false;
+    const useGravity  = settings?.enable_gravity_hybrid !== false;
+    const useNKB      = settings?.enable_nkb !== false;
+    const gravityThreshold = settings?.gravity_threshold ? Number(settings.gravity_threshold) : 0.5;
+
+    const tredzoTimeframe = settings?.tredzo_timeframe || '1h';
+    const gravityTimeframe = settings?.gravity_timeframe || '15m';
+    const nkbTimeframe = settings?.nkb_timeframe || '1h';
 
     // 1. Fetch all USDT tickers from Binance Futures
     let tickers: BinanceTicker[] = [];
@@ -744,14 +787,21 @@ Deno.serve(async (req) => {
 
     const scannedAt = new Date().toISOString();
 
-    // 3. Fetch klines + run Tredzo scoring in parallel
+    // 3. Fetch klines + run strategy scoring in parallel
     const results = await Promise.allSettled(
       allPairs.map(async ({ ticker, type }, idx) => {
         const price     = parseFloat(ticker.lastPrice);
         const changePct = parseFloat(ticker.priceChangePercent);
         const volume    = parseFloat(ticker.quoteVolume);
-        const candles   = await fetchKlines(ticker.symbol, timeframe);
-        
+
+        const candlesCache: Record<string, OHLCV[]> = {};
+        const getCandles = async (tf: string) => {
+          if (!candlesCache[tf]) {
+            candlesCache[tf] = await fetchKlines(ticker.symbol, tf);
+          }
+          return candlesCache[tf];
+        };
+
         let bestSignal: {
           signal: string;
           score: number;
@@ -760,28 +810,50 @@ Deno.serve(async (req) => {
           dynamicSL?: number;
           dynamicTP1?: number;
           dynamicTP2?: number;
+          used_strategy?: 'tredzo' | 'gravity' | 'nkb';
         } = {
           signal: 'HOLD',
           score: 0,
           mandatoryOk: false,
           reason: 'Strategy Disabled'
         };
-        
+
         if (useTredzo) {
-          const tredzo = runTredzoScoring(candles, type, { easyWickReject, optionalSweep });
-          if (tredzo.mandatoryOk) bestSignal = tredzo;
-          else bestSignal = tredzo;
+          const candles = await getCandles(tredzoTimeframe);
+          const tredzo = runTredzoScoring(candles, type);
+          if (tredzo.mandatoryOk) {
+            bestSignal = {
+              signal: tredzo.signal,
+              score: tredzo.score,
+              mandatoryOk: true,
+              reason: tredzo.reason,
+              dynamicSL: tredzo.dynamicSL,
+              dynamicTP1: tredzo.dynamicTP1,
+              dynamicTP2: tredzo.dynamicTP2,
+              used_strategy: 'tredzo'
+            };
+          }
         }
 
         if (useGravity) {
+          const candles = await getCandles(gravityTimeframe);
           const gravity = runGravityHybridScoring(candles, type, gravityThreshold);
-          // If gravity gives a valid signal, or if tredzo is disabled/invalid, use gravity
           if (gravity.mandatoryOk || (!useTredzo)) {
-             bestSignal = gravity;
+            bestSignal = {
+              signal: gravity.signal,
+              score: gravity.score,
+              mandatoryOk: true,
+              reason: gravity.reason,
+              dynamicSL: gravity.dynamicSL,
+              dynamicTP1: gravity.dynamicTP1,
+              dynamicTP2: gravity.dynamicTP2,
+              used_strategy: 'gravity'
+            };
           }
         }
 
         if (useNKB) {
+          const candles = await getCandles(nkbTimeframe);
           const nkb = calcNKB(candles);
           if (nkb.signal !== 'HOLD') {
              bestSignal = {
@@ -791,22 +863,32 @@ Deno.serve(async (req) => {
                reason: `Neural Kernel Bands Breakout (${nkb.signal})`,
                dynamicSL: nkb.signal === 'BUY' ? nkb.lower : nkb.upper,
                dynamicTP1: nkb.signal === 'BUY' ? nkb.upper : nkb.lower,
-               dynamicTP2: undefined
+               dynamicTP2: undefined,
+               used_strategy: 'nkb'
              };
           }
         }
+
+        const tfUsed = bestSignal.used_strategy === 'tredzo' 
+          ? tredzoTimeframe 
+          : bestSignal.used_strategy === 'gravity' 
+            ? gravityTimeframe 
+            : bestSignal.used_strategy === 'nkb'
+              ? nkbTimeframe
+              : '1h';
 
         const item: ScanItem = {
           id: `${type}-${idx}`, symbol: ticker.symbol,
           price, change_pct_24h: +changePct.toFixed(2), volume_24h: +volume.toFixed(0),
           scan_type: type,
           signal_direction: bestSignal.signal === 'HOLD' ? null : (bestSignal.signal === 'BUY' ? 'buy' : 'sell'),
-          confidence: bestSignal.score, timeframe, scanned_at: scannedAt,
+          confidence: bestSignal.score, timeframe: tfUsed, scanned_at: scannedAt,
           tredzo_score: bestSignal.score, tredzo_reason: bestSignal.reason,
           mandatory_ok: bestSignal.mandatoryOk,
           dynamic_sl:   bestSignal.dynamicSL,
           dynamic_tp1:  bestSignal.dynamicTP1,
           dynamic_tp2:  bestSignal.dynamicTP2,
+          used_strategy: bestSignal.used_strategy
         };
         return item;
       })
@@ -823,125 +905,103 @@ Deno.serve(async (req) => {
     // 4. Auto-Trade execution
     const tradeResults: Array<{ symbol: string; success: boolean; msg: string }> = [];
 
-    // 4.5. Log signals to DB for this user (always)
-    const authHeader = req.headers.get('Authorization');
-    if (authHeader && signals.length > 0) {
-      const sbClient = createClient(
-        Deno.env.get('SUPABASE_URL') ?? '',
-        Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-        { global: { headers: { Authorization: authHeader } } }
-      );
-      const { data: { user } } = await sbClient.auth.getUser();
+    // --- 24 HOUR COOLDOWN LOGIC ---
+    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: recentSignals } = await sbAdmin
+      .from('signals')
+      .select('symbol')
+      .eq('user_id', userId)
+      .gte('created_at', oneDayAgo);
+    
+    const cooldownSymbols = new Set((recentSignals ?? []).map(s => s.symbol.toUpperCase()));
+    
+    // Filter out signals that are under cooldown
+    signals = signals.filter(s => !cooldownSymbols.has(s.symbol.toUpperCase()));
+    
+    // Strip signal flags from gainers/losers for UI
+    for (const g of gainers) {
+      if (cooldownSymbols.has(g.symbol.toUpperCase())) {
+        g.signal_direction = null;
+        g.mandatory_ok = false;
+        g.tredzo_reason = 'Cooldown (24h)';
+      }
+    }
+    for (const l of losers) {
+      if (cooldownSymbols.has(l.symbol.toUpperCase())) {
+        l.signal_direction = null;
+        l.mandatory_ok = false;
+        l.tredzo_reason = 'Cooldown (24h)';
+      }
+    }
+    // ------------------------------
 
-      if (user) {
-        const sbAdmin = createClient(
-          Deno.env.get('SUPABASE_URL') ?? '',
-          Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-        );
+    // 1. ALWAYS LOG THE SIGNALS for this user
+    for (const signal of signals) {
+      try {
+        await sbAdmin.from('signals').insert({
+          user_id:     userId,
+          symbol:      signal.symbol.toUpperCase(),
+          direction:   signal.signal_direction,
+          entry_price: signal.price,
+          confidence:  signal.tredzo_score,
+          timeframe:   signal.timeframe,
+          stop_loss:   signal.dynamic_sl ?? null,
+          take_profit: signal.dynamic_tp1 ?? null,
+          status:      autoTrade && settings?.binance_api_key ? 'executed' : 'pending',
+          reason:      `Tredzo Scanner (Score ${signal.tredzo_score}/100): ${signal.tredzo_reason}`,
+          created_at:  new Date().toISOString(),
+        });
+      } catch (e) {
+        console.error('Failed to log signal:', e);
+      }
+    }
 
-        // --- 24 HOUR COOLDOWN LOGIC ---
-        const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-        const { data: recentSignals } = await sbAdmin
-          .from('signals')
-          .select('symbol')
-          .eq('user_id', user.id)
-          .gte('created_at', oneDayAgo);
-        
-        const cooldownSymbols = new Set((recentSignals ?? []).map(s => s.symbol.toUpperCase()));
-        
-        // Filter out signals that are under cooldown
-        signals = signals.filter(s => !cooldownSymbols.has(s.symbol.toUpperCase()));
-        
-        // Strip signal flags from gainers/losers for UI
-        for (const g of gainers) {
-          if (cooldownSymbols.has(g.symbol.toUpperCase())) {
-            g.signal_direction = null;
-            g.mandatory_ok = false;
-            g.tredzo_reason = 'Cooldown (24h)';
-          }
+    // 2. Execute auto trade if enabled
+    if (autoTrade) {
+      if (settings?.binance_api_key) {
+        if (customTradeAmount && customTradeAmount > 0) {
+          settings.trade_amount_usdt = customTradeAmount;
         }
-        for (const l of losers) {
-          if (cooldownSymbols.has(l.symbol.toUpperCase())) {
-            l.signal_direction = null;
-            l.mandatory_ok = false;
-            l.tredzo_reason = 'Cooldown (24h)';
-          }
-        }
-        // ------------------------------
-
-        // Fetch user settings to check for API keys & autoTrade execution
-        const { data: settings, error: settingsError } = await sbAdmin
-          .from('user_settings')
-          .select('binance_api_key, binance_api_secret, trading_mode, use_testnet, position_size_pct, stop_loss_pct, take_profit_pct, enable_tredzo_smc, enable_gravity_hybrid, easy_wick_reject, optional_sweep, enable_nkb')
-          .eq('user_id', user.id)
-          .maybeSingle() as { data: UserSettings | null; error: any };
-
-        if (settingsError) {
-          console.error('[market-scanner] Settings query error:', settingsError);
-        }
-
-        // 1. ALWAYS LOG THE SIGNALS for this user
-        // We log them as 'pending' initially, and if autoTrade executes them, we could update, 
-        // but just logging them as 'pending' or 'executed' based on autoTrade flag is fine.
         for (const signal of signals) {
-          try {
-            await sbAdmin.from('signals').insert({
-              user_id:     user.id,
-              symbol:      signal.symbol.toUpperCase(),
-              direction:   signal.signal_direction,
-              entry_price: signal.price,
-              confidence:  signal.tredzo_score,
-              timeframe:   signal.timeframe,
-              stop_loss:   signal.dynamic_sl ?? null,
-              take_profit: signal.dynamic_tp1 ?? null,
-              status:      autoTrade && settings?.binance_api_key ? 'executed' : 'pending',
-              reason:      `Tredzo Scanner (Score ${signal.tredzo_score}/100): ${signal.tredzo_reason}`,
-              created_at:  new Date().toISOString(),
-            });
-          } catch (e) {
-            console.error('Failed to log signal:', e);
+          const isGravity = signal.tredzo_reason.includes('Gravity Hybrid') || signal.used_strategy === 'gravity';
+          const isNKB     = signal.tredzo_reason.includes('Neural Kernel Bands') || signal.used_strategy === 'nkb';
+          const strategyEnabled = isNKB
+            ? (settings?.enable_nkb !== false)
+            : isGravity
+              ? (settings?.enable_gravity_hybrid !== false)
+              : (settings?.enable_tredzo_smc !== false);
+
+          if (!strategyEnabled) {
+            console.log(`[market-scanner] Skipping trade for ${signal.symbol}: strategy is disabled for user in database settings.`);
+            continue;
           }
-        }
 
-        // 2. Execute auto trade if enabled
-        if (autoTrade) {
-          if (settings?.binance_api_key) {
-            if (customTradeAmount && customTradeAmount > 0) {
-              settings.trade_amount_usdt = customTradeAmount;
-            }
-            for (const signal of signals) {
-              const isGravity = signal.tredzo_reason.includes('Gravity Hybrid');
-              const isNKB     = signal.tredzo_reason.includes('Neural Kernel Bands');
-              const strategyEnabled = isNKB
-                ? (settings?.enable_nkb !== false)
-                : isGravity
-                  ? (settings?.enable_gravity_hybrid !== false)
-                  : (settings?.enable_tredzo_smc !== false);
-
-              if (!strategyEnabled) {
-                console.log(`[market-scanner] Skipping trade for ${signal.symbol}: strategy is disabled for user in database settings.`);
-                continue;
-              }
-
-              const finalTp = body.tp_roi_pct ? Number(body.tp_roi_pct) : (settings?.take_profit_pct ? Number(settings.take_profit_pct) : 50);
-              const finalSl = body.sl_roi_pct ? Number(body.sl_roi_pct) : (settings?.stop_loss_pct ? Number(settings.stop_loss_pct) : 50);
-              const result = await executeAutoTrade(signal, settings, user.id, sbAdmin, finalTp, finalSl);
-              tradeResults.push({ symbol: signal.symbol, ...result });
-              await new Promise(r => setTimeout(r, 300));
-            }
+          // Apply strategy-specific TP and SL percentages!
+          let finalTp = 1.5;
+          let finalSl = 1.5;
+          if (signal.used_strategy === 'nkb') {
+            finalTp = Number(settings?.nkb_tp ?? settings?.take_profit_pct ?? 1.5);
+            finalSl = Number(settings?.nkb_sl ?? settings?.stop_loss_pct ?? 1.5);
+          } else if (signal.used_strategy === 'gravity') {
+            finalTp = Number(settings?.gravity_tp ?? settings?.take_profit_pct ?? 1.5);
+            finalSl = Number(settings?.gravity_sl ?? settings?.stop_loss_pct ?? 1.5);
           } else {
-            tradeResults.push({ symbol: 'ALL', success: false, msg: 'Binance API keys not configured in Settings' });
+            // Tredzo SMC
+            finalTp = Number(settings?.tredzo_tp ?? settings?.take_profit_pct ?? 1.5);
+            finalSl = Number(settings?.tredzo_sl ?? settings?.stop_loss_pct ?? 1.5);
           }
+
+          const result = await executeAutoTrade(signal, settings, userId, sbAdmin, finalTp, finalSl);
+          tradeResults.push({ symbol: signal.symbol, ...result });
+          await new Promise(r => setTimeout(r, 300));
         }
+      } else {
+        tradeResults.push({ symbol: 'ALL', success: false, msg: 'Binance API keys not configured in Settings' });
       }
     }
 
     // 5. Persist scan results to DB (best-effort)
     try {
-      const sbAdmin = createClient(
-        Deno.env.get('SUPABASE_URL') ?? '',
-        Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-      );
       await sbAdmin.from('market_scans').insert(allItems.map(s => ({
         symbol: s.symbol, price: s.price,
         change_pct_24h: s.change_pct_24h, volume_24h: s.volume_24h,

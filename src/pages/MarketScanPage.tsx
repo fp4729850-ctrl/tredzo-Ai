@@ -184,6 +184,19 @@ export default function MarketScanPage() {
   const [tpRoiPct, setTpRoiPct] = useState(() => Number(localStorage.getItem('marketScan_tpRoiPct')) || 50);
   const [slRoiPct, setSlRoiPct] = useState(() => Number(localStorage.getItem('marketScan_slRoiPct')) || 50);
 
+  // Strategy-specific states
+  const [tredzoTimeframe, setTredzoTimeframe] = useState(() => localStorage.getItem('marketScan_tredzoTimeframe') || '1h');
+  const [tredzoTp, setTredzoTp] = useState(() => Number(localStorage.getItem('marketScan_tredzoTp')) || 1.5);
+  const [tredzoSl, setTredzoSl] = useState(() => Number(localStorage.getItem('marketScan_tredzoSl')) || 1.5);
+
+  const [gravityTimeframe, setGravityTimeframe] = useState(() => localStorage.getItem('marketScan_gravityTimeframe') || '15m');
+  const [gravityTp, setGravityTp] = useState(() => Number(localStorage.getItem('marketScan_gravityTp')) || 1.5);
+  const [gravitySl, setGravitySl] = useState(() => Number(localStorage.getItem('marketScan_gravitySl')) || 1.5);
+
+  const [nkbTimeframe, setNkbTimeframe] = useState(() => localStorage.getItem('marketScan_nkbTimeframe') || '1h');
+  const [nkbTp, setNkbTp] = useState(() => Number(localStorage.getItem('marketScan_nkbTp')) || 1.5);
+  const [nkbSl, setNkbSl] = useState(() => Number(localStorage.getItem('marketScan_nkbSl')) || 1.5);
+
   const tradeAmountUsdtRef = useRef(tradeAmountUsdt);
   useEffect(() => { tradeAmountUsdtRef.current = tradeAmountUsdt; }, [tradeAmountUsdt]);
   const tpRoiPctRef = useRef(tpRoiPct);
@@ -210,6 +223,7 @@ export default function MarketScanPage() {
   useEffect(() => { optionalSweepRef.current = optionalSweep; }, [optionalSweep]);
 
   const [savingSettings, setSavingSettings] = useState(false);
+  const [showConfig, setShowConfig] = useState(true);
 
   useEffect(() => {
     const loadDbSettings = async () => {
@@ -218,7 +232,7 @@ export default function MarketScanPage() {
         if (user) {
           const { data } = await supabase
             .from('user_settings')
-            .select('take_profit_pct, stop_loss_pct, enable_tredzo_smc, enable_gravity_hybrid, easy_wick_reject, optional_sweep')
+            .select('*')
             .eq('user_id', user.id)
             .maybeSingle();
           if (data) {
@@ -229,6 +243,19 @@ export default function MarketScanPage() {
             if (data.enable_nkb !== undefined) setEnableNKB(data.enable_nkb);
             if (data.easy_wick_reject !== undefined) setEasyWickReject(data.easy_wick_reject);
             if (data.optional_sweep !== undefined) setOptionalSweep(data.optional_sweep);
+
+            // Load strategy-specific parameters
+            if (data.tredzo_timeframe) setTredzoTimeframe(data.tredzo_timeframe);
+            if (data.tredzo_tp) setTredzoTp(Number(data.tredzo_tp));
+            if (data.tredzo_sl) setTredzoSl(Number(data.tredzo_sl));
+
+            if (data.gravity_timeframe) setGravityTimeframe(data.gravity_timeframe);
+            if (data.gravity_tp) setGravityTp(Number(data.gravity_tp));
+            if (data.gravity_sl) setGravitySl(Number(data.gravity_sl));
+
+            if (data.nkb_timeframe) setNkbTimeframe(data.nkb_timeframe);
+            if (data.nkb_tp) setNkbTp(Number(data.nkb_tp));
+            if (data.nkb_sl) setNkbSl(Number(data.nkb_sl));
           }
         }
       } catch (e) {
@@ -285,6 +312,38 @@ export default function MarketScanPage() {
         .eq('user_id', user.id);
     } catch (e) {
       console.error(`Failed to update setting in database (${column}):`, e);
+    }
+  };
+
+  const saveStrategyParamsToDb = async (strategy: 'tredzo' | 'gravity' | 'nkb', timeframe: string, tp: number, sl: number) => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+
+      const updateObj: Record<string, any> = {};
+      if (strategy === 'tredzo') {
+        updateObj.tredzo_timeframe = timeframe;
+        updateObj.tredzo_tp = tp;
+        updateObj.tredzo_sl = sl;
+      } else if (strategy === 'gravity') {
+        updateObj.gravity_timeframe = timeframe;
+        updateObj.gravity_tp = tp;
+        updateObj.gravity_sl = sl;
+      } else if (strategy === 'nkb') {
+        updateObj.nkb_timeframe = timeframe;
+        updateObj.nkb_tp = tp;
+        updateObj.nkb_sl = sl;
+      }
+
+      const { error } = await supabase
+        .from('user_settings')
+        .update(updateObj)
+        .eq('user_id', user.id);
+
+      if (error) throw error;
+      toast.success(`${strategy.toUpperCase()} strategy settings saved!`, { icon: '💾' });
+    } catch (e: any) {
+      toast.error(`Failed to save strategy settings: ${e.message}`);
     }
   };
 
@@ -391,7 +450,26 @@ export default function MarketScanPage() {
     localStorage.setItem('marketScan_tradeAmount', String(tradeAmountUsdt));
     localStorage.setItem('marketScan_tpRoiPct', String(tpRoiPct));
     localStorage.setItem('marketScan_slRoiPct', String(slRoiPct));
-  }, [timeframe, autoTrade, enableTredzoSMC, enableGravityHybrid, enableNKB, gravityThreshold, easyWickReject, optionalSweep, tradeAmountUsdt, tpRoiPct, slRoiPct]);
+    
+    // Save strategy configurations to local storage
+    localStorage.setItem('marketScan_tredzoTimeframe', tredzoTimeframe);
+    localStorage.setItem('marketScan_tredzoTp', String(tredzoTp));
+    localStorage.setItem('marketScan_tredzoSl', String(tredzoSl));
+
+    localStorage.setItem('marketScan_gravityTimeframe', gravityTimeframe);
+    localStorage.setItem('marketScan_gravityTp', String(gravityTp));
+    localStorage.setItem('marketScan_gravitySl', String(gravitySl));
+
+    localStorage.setItem('marketScan_nkbTimeframe', nkbTimeframe);
+    localStorage.setItem('marketScan_nkbTp', String(nkbTp));
+    localStorage.setItem('marketScan_nkbSl', String(nkbSl));
+  }, [
+    timeframe, autoTrade, enableTredzoSMC, enableGravityHybrid, enableNKB, 
+    gravityThreshold, easyWickReject, optionalSweep, tradeAmountUsdt, tpRoiPct, slRoiPct,
+    tredzoTimeframe, tredzoTp, tredzoSl,
+    gravityTimeframe, gravityTp, gravitySl,
+    nkbTimeframe, nkbTp, nkbSl
+  ]);
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const timeframeRef = useRef(timeframe);
   useEffect(() => { timeframeRef.current = timeframe; }, [timeframe]);
@@ -717,6 +795,203 @@ export default function MarketScanPage() {
             </div>
           </div>
         )}
+
+        {/* Strategy-Specific Configurations Card */}
+        <Card className="border-border bg-card/60 backdrop-blur-sm shadow-md">
+          <CardHeader className="py-3 px-4 flex flex-row items-center justify-between cursor-pointer select-none" onClick={() => setShowConfig(!showConfig)}>
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4 text-primary" />
+              <CardTitle className="text-sm font-semibold">Strategy Parameters & Timeframes</CardTitle>
+            </div>
+            <Button variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground hover:text-foreground">
+              {showConfig ? 'Hide Settings' : 'Show Settings'}
+            </Button>
+          </CardHeader>
+          {showConfig && (
+            <CardContent className="p-4 pt-0 border-t border-border/40">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
+                
+                {/* Tredzo SMC Column */}
+                <div className={cn("p-3 rounded border transition-colors", enableTredzoSMC ? "border-primary/20 bg-primary/5" : "border-border/30 bg-muted/10 opacity-60")}>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-1.5">
+                      <Zap className="h-3.5 w-3.5 text-primary" />
+                      <span className="text-xs font-bold text-foreground">Tredzo SMC Reversal</span>
+                    </div>
+                    <Badge variant={enableTredzoSMC ? "default" : "outline"} className="text-[9px] px-1 py-0.25">
+                      {enableTredzoSMC ? "Active" : "Inactive"}
+                    </Badge>
+                  </div>
+                  <div className="space-y-3">
+                    <div>
+                      <Label className="text-[10px] text-muted-foreground block mb-1">Timeframe</Label>
+                      <Select value={tredzoTimeframe} onValueChange={(val) => { setTredzoTimeframe(val); saveStrategyParamsToDb('tredzo', val, tredzoTp, tredzoSl); }}>
+                        <SelectTrigger className="h-8 text-xs bg-background/50">
+                          <SelectValue placeholder="Select" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {['1m', '5m', '15m', '1h', '4h', '1d'].map(tf => (
+                            <SelectItem key={tf} value={tf}>{tf}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <Label className="text-[10px] text-muted-foreground block mb-1">TP %</Label>
+                        <Input 
+                          type="number" 
+                          step="0.1" 
+                          min="0.1"
+                          value={tredzoTp} 
+                          onChange={(e) => setTredzoTp(Number(e.target.value))} 
+                          className="h-8 text-xs font-mono bg-background/50 border-border text-success" 
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-[10px] text-muted-foreground block mb-1">SL %</Label>
+                        <Input 
+                          type="number" 
+                          step="0.1" 
+                          min="0.1"
+                          value={tredzoSl} 
+                          onChange={(e) => setTredzoSl(Number(e.target.value))} 
+                          className="h-8 text-xs font-mono bg-background/50 border-border text-destructive" 
+                        />
+                      </div>
+                    </div>
+                    <Button 
+                      size="sm" 
+                      onClick={() => saveStrategyParamsToDb('tredzo', tredzoTimeframe, tredzoTp, tredzoSl)}
+                      className="w-full h-8 text-xs bg-primary/20 hover:bg-primary/30 text-primary border border-primary/30"
+                    >
+                      Save Tredzo Settings
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Gravity Hybrid Column */}
+                <div className={cn("p-3 rounded border transition-colors", enableGravityHybrid ? "border-purple-500/20 bg-purple-500/5" : "border-border/30 bg-muted/10 opacity-60")}>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-1.5">
+                      <Atom className="h-3.5 w-3.5 text-purple-400" />
+                      <span className="text-xs font-bold text-foreground">Gravity Hybrid Rejection</span>
+                    </div>
+                    <Badge variant={enableGravityHybrid ? "secondary" : "outline"} className="text-[9px] px-1 py-0.25 bg-purple-500/20 text-purple-300">
+                      {enableGravityHybrid ? "Active" : "Inactive"}
+                    </Badge>
+                  </div>
+                  <div className="space-y-3">
+                    <div>
+                      <Label className="text-[10px] text-muted-foreground block mb-1">Timeframe</Label>
+                      <Select value={gravityTimeframe} onValueChange={(val) => { setGravityTimeframe(val); saveStrategyParamsToDb('gravity', val, gravityTp, gravitySl); }}>
+                        <SelectTrigger className="h-8 text-xs bg-background/50">
+                          <SelectValue placeholder="Select" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {['1m', '5m', '15m', '1h', '4h', '1d'].map(tf => (
+                            <SelectItem key={tf} value={tf}>{tf}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <Label className="text-[10px] text-muted-foreground block mb-1">TP %</Label>
+                        <Input 
+                          type="number" 
+                          step="0.1" 
+                          min="0.1"
+                          value={gravityTp} 
+                          onChange={(e) => setGravityTp(Number(e.target.value))} 
+                          className="h-8 text-xs font-mono bg-background/50 border-border text-success" 
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-[10px] text-muted-foreground block mb-1">SL %</Label>
+                        <Input 
+                          type="number" 
+                          step="0.1" 
+                          min="0.1"
+                          value={gravitySl} 
+                          onChange={(e) => setGravitySl(Number(e.target.value))} 
+                          className="h-8 text-xs font-mono bg-background/50 border-border text-destructive" 
+                        />
+                      </div>
+                    </div>
+                    <Button 
+                      size="sm" 
+                      onClick={() => saveStrategyParamsToDb('gravity', gravityTimeframe, gravityTp, gravitySl)}
+                      className="w-full h-8 text-xs bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 border border-purple-500/30"
+                    >
+                      Save Gravity Settings
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Neural Kernel Bands Column */}
+                <div className={cn("p-3 rounded border transition-colors", enableNKB ? "border-cyan-500/20 bg-cyan-500/5" : "border-border/30 bg-muted/10 opacity-60")}>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-1.5">
+                      <SlidersHorizontal className="h-3.5 w-3.5 text-cyan-400" />
+                      <span className="text-xs font-bold text-foreground">Neural Kernel Bands</span>
+                    </div>
+                    <Badge variant={enableNKB ? "outline" : "outline"} className={cn("text-[9px] px-1 py-0.25 border-cyan-500/40", enableNKB ? "bg-cyan-500/25 text-cyan-200" : "")}>
+                      {enableNKB ? "Active" : "Inactive"}
+                    </Badge>
+                  </div>
+                  <div className="space-y-3">
+                    <div>
+                      <Label className="text-[10px] text-muted-foreground block mb-1">Timeframe</Label>
+                      <Select value={nkbTimeframe} onValueChange={(val) => { setNkbTimeframe(val); saveStrategyParamsToDb('nkb', val, nkbTp, nkbSl); }}>
+                        <SelectTrigger className="h-8 text-xs bg-background/50">
+                          <SelectValue placeholder="Select" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {['1m', '5m', '15m', '1h', '4h', '1d'].map(tf => (
+                            <SelectItem key={tf} value={tf}>{tf}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <Label className="text-[10px] text-muted-foreground block mb-1">TP %</Label>
+                        <Input 
+                          type="number" 
+                          step="0.1" 
+                          min="0.1"
+                          value={nkbTp} 
+                          onChange={(e) => setNkbTp(Number(e.target.value))} 
+                          className="h-8 text-xs font-mono bg-background/50 border-border text-success" 
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-[10px] text-muted-foreground block mb-1">SL %</Label>
+                        <Input 
+                          type="number" 
+                          step="0.1" 
+                          min="0.1"
+                          value={nkbSl} 
+                          onChange={(e) => setNkbSl(Number(e.target.value))} 
+                          className="h-8 text-xs font-mono bg-background/50 border-border text-destructive" 
+                        />
+                      </div>
+                    </div>
+                    <Button 
+                      size="sm" 
+                      onClick={() => saveStrategyParamsToDb('nkb', nkbTimeframe, nkbTp, nkbSl)}
+                      className="w-full h-8 text-xs bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30"
+                    >
+                      Save NKB Settings
+                    </Button>
+                  </div>
+                </div>
+
+              </div>
+            </CardContent>
+          )}
+        </Card>
 
         {/* Summary Cards */}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

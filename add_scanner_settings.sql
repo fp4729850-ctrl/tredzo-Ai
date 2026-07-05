@@ -1,5 +1,11 @@
--- Add scanner configuration settings columns to user_settings
-ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS enable_tredzo_smc BOOLEAN DEFAULT TRUE;
-ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS enable_gravity_hybrid BOOLEAN DEFAULT TRUE;
-ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS easy_wick_reject BOOLEAN DEFAULT FALSE;
-ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS optional_sweep BOOLEAN DEFAULT FALSE;
+-- Add individual strategy timeframes, TP, and SL settings
+ALTER TABLE user_settings 
+  ADD COLUMN IF NOT EXISTS tredzo_timeframe TEXT DEFAULT '1h',
+  ADD COLUMN IF NOT EXISTS tredzo_tp NUMERIC DEFAULT 1.5,
+  ADD COLUMN IF NOT EXISTS tredzo_sl NUMERIC DEFAULT 1.5,
+  ADD COLUMN IF NOT EXISTS gravity_timeframe TEXT DEFAULT '15m',
+  ADD COLUMN IF NOT EXISTS gravity_tp NUMERIC DEFAULT 1.5,
+  ADD COLUMN IF NOT EXISTS gravity_sl NUMERIC DEFAULT 1.5,
+  ADD COLUMN IF NOT EXISTS nkb_timeframe TEXT DEFAULT '1h',
+  ADD COLUMN IF NOT EXISTS nkb_tp NUMERIC DEFAULT 1.5,
+  ADD COLUMN IF NOT EXISTS nkb_sl NUMERIC DEFAULT 1.5;
