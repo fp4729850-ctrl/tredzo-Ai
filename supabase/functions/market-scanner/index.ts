@@ -231,10 +231,12 @@ function calcNKB(candles: OHLCV[]): { upper: number; lower: number; kernel: numb
   
   const currentState = states[n - 1];
   const previousState = states[n - 2];
-  
+
+  // Fire on ANY state change — matches TradingView NKB signal arrows exactly.
+  // This includes first breakout from neutral (0 → ±1) and direction flips (±1 → ∓1).
   let signal: 'BUY' | 'SELL' | 'HOLD' = 'HOLD';
-  if (currentState !== previousState && previousState !== 0) {
-    if (currentState === 1) signal = 'BUY';
+  if (currentState !== previousState) {
+    if (currentState === 1)  signal = 'BUY';
     if (currentState === -1) signal = 'SELL';
   }
   
@@ -755,7 +757,7 @@ Deno.serve(async (req) => {
 
     const tredzoTimeframe = settings?.tredzo_timeframe || '1h';
     const gravityTimeframe = settings?.gravity_timeframe || '15m';
-    const nkbTimeframe = settings?.nkb_timeframe || '1h';
+    const nkbTimeframe = settings?.nkb_timeframe || '15m';
 
     // 1. Fetch all USDT tickers from Binance Futures
     let tickers: BinanceTicker[] = [];
