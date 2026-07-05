@@ -726,41 +726,7 @@ export default function MarketScanPage() {
               />
             </div>
             
-            {/* TP/SL Config */}
-            {autoTrade && (
-              <div className="flex items-center gap-1 rounded border border-border bg-muted/20 px-2 h-9">
-                <span className="text-[10px] text-muted-foreground">TP</span>
-                <input
-                  type="number"
-                  value={tpRoiPct}
-                  onChange={(e) => setTpRoiPct(e.target.value ? Number(e.target.value) : 0.1)} 
-                  className="w-10 bg-transparent border-none text-[11px] font-mono text-success text-center outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  step="0.1"
-                  min="0.1"
-                />
-                <span className="text-[10px] text-muted-foreground mr-1">%</span>
-                <span className="text-[10px] text-muted-foreground border-l border-border/50 pl-1">SL</span>
-                <input
-                  type="number"
-                  value={slRoiPct}
-                  onChange={(e) => setSlRoiPct(e.target.value ? Number(e.target.value) : 0.1)} 
-                  className="w-10 bg-transparent border-none text-[11px] font-mono text-destructive text-center outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  step="0.1"
-                  min="0.1"
-                />
-                <span className="text-[10px] text-muted-foreground mr-1.5">%</span>
-                <Button 
-                  size="icon" 
-                  variant="ghost" 
-                  className="h-6 w-6 text-muted-foreground hover:text-primary rounded border border-border/50 shrink-0" 
-                  onClick={saveTpSlToDb}
-                  disabled={savingSettings}
-                  title="Save TP/SL settings to database"
-                >
-                  {savingSettings ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
-                </Button>
-              </div>
-            )}
+            {/* Redundant global TP/SL configs removed in favor of strategy-specific configurations */}
 
             <Select value={timeframe} onValueChange={setTimeframe}>
               <SelectTrigger className="h-9 w-24 border-border bg-input text-sm">
