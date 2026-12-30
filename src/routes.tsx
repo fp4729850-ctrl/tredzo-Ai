@@ -8,6 +8,7 @@ import TradeHistoryPage from './pages/TradeHistoryPage';
 import BacktestPage from './pages/BacktestPage';
 import { WebhooksPage } from './pages/WebhooksPage';
 import AdminPage from './pages/AdminPage';
+import CopyTradingPage from './pages/CopyTradingPage';
 
 export interface RouteConfig {
   name: string;
@@ -20,6 +21,7 @@ export interface RouteConfig {
 
 export const routes: RouteConfig[] = [
   { name: 'Dashboard', path: '/', element: <DashboardPage /> },
+  { name: 'Copy Trading', path: '/copy-trading', element: <CopyTradingPage /> },
   { name: 'Market Scan', path: '/market', element: <MarketScanPage /> },
   { name: 'Strategies', path: '/strategies', element: <StrategiesPage /> },
   { name: 'Trade History', path: '/history', element: <TradeHistoryPage /> },

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, ScanLine, Code2, Settings, History,
-  Bot, LogOut, Menu, ChevronRight, Zap, FlaskConical, ShieldCheck
+  Bot, LogOut, Menu, ChevronRight, Zap, FlaskConical, ShieldCheck, Users
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 const navItems = [
   { path: '/', icon: LayoutDashboard, label: 'Dashboard' },
   { path: '/webhooks', icon: Zap, label: 'TV Webhooks' },
+  { path: '/copy-trading', icon: Users, label: 'Copy Trading' },
   { path: '/market', icon: ScanLine, label: 'Market Scan' },
   { path: '/strategies', icon: Code2, label: 'Strategies' },
   { path: '/backtest', icon: FlaskConical, label: 'Backtesting' },

@@ -220,3 +220,56 @@ export interface OHLCVBar {
   volume?: number;
 }
 
+export type PoolId = 'pool_1000' | 'pool_5000' | 'pool_10000';
+
+export interface CopyPool {
+  id: PoolId;
+  name: string;
+  description: string | null;
+  capital_usd: number;
+  position_size_pct: number;
+  leverage: number;
+  stop_loss_pct: number;
+  take_profit_pct: number;
+  max_open_trades: number;
+  trading_mode: 'spot' | 'futures';
+  use_testnet: boolean;
+  master_webhook_token: string;
+  master_api_key: string | null;
+  master_api_secret: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CopySubscription {
+  id: string;
+  user_id: string;
+  pool_id: PoolId;
+  binance_api_key: string;
+  binance_api_secret: string;
+  trading_mode: 'spot' | 'futures';
+  use_testnet: boolean;
+  verified_balance: number | null;
+  is_active: boolean;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CopiedTrade {
+  id: string;
+  pool_id: PoolId;
+  subscriber_id: string | null;
+  user_id: string | null;
+  master_order_id: string | null;
+  follower_order_id: string | null;
+  symbol: string;
+  side: 'BUY' | 'SELL';
+  quantity: number;
+  price: number;
+  status: 'success' | 'failed';
+  error_message: string | null;
+  created_at: string;
+}
+

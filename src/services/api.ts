@@ -1,5 +1,15 @@
 import { supabase } from '@/db/supabase';
-import type { Strategy, Signal, Trade, UserSettings, MarketScan } from '@/types/types';
+import type {
+  Strategy,
+  Signal,
+  Trade,
+  UserSettings,
+  MarketScan,
+  CopyPool,
+  CopySubscription,
+  CopiedTrade,
+  PoolId,
+} from '@/types/types';
 
 // =====================
 // USER SETTINGS
@@ -266,6 +276,180 @@ export async function callBinanceTrade(payload: {
   if (!session) return { error: 'Not authenticated' };
 
   const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/binance-trade`, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${session.access_token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const json = await res.json().catch(() => ({ error: 'Invalid response' }));
+  if (!res.ok || json.error) {
+    return { error: json.error || `HTTP ${res.status}` };
+  }
+  return { data: json };
+}
+
+// =====================
+// COPY TRADING POOLS (Strictly Isolated 1-to-1 Master -> Pool)
+// =====================
+export const DEFAULT_COPY_POOLS: CopyPool[] = [
+  {
+    id: 'pool_1000',
+    name: 'Pool 1 — $1,000',
+    description: 'Dedicated Master-1 account. Trades copy ONLY to $1,000 pool subscribers.',
+    capital_usd: 1000,
+    position_size_pct: 10,
+    leverage: 5,
+    stop_loss_pct: 1.5,
+    take_profit_pct: 3.0,
+    max_open_trades: 5,
+    trading_mode: 'futures',
+    use_testnet: false,
+    master_webhook_token: '',
+    master_api_key: null,
+    master_api_secret: null,
+    is_active: true,
+    created_at: '',
+    updated_at: '',
+  },
+  {
+    id: 'pool_5000',
+    name: 'Pool 2 — $5,000',
+    description: 'Dedicated Master-2 account. Trades copy ONLY to $5,000 pool subscribers.',
+    capital_usd: 5000,
+    position_size_pct: 10,
+    leverage: 5,
+    stop_loss_pct: 1.5,
+    take_profit_pct: 3.0,
+    max_open_trades: 5,
+    trading_mode: 'futures',
+    use_testnet: false,
+    master_webhook_token: '',
+    master_api_key: null,
+    master_api_secret: null,
+    is_active: true,
+    created_at: '',
+    updated_at: '',
+  },
+  {
+    id: 'pool_10000',
+    name: 'Pool 3 — $10,000',
+    description: 'Dedicated Master-3 account. Trades copy ONLY to $10,000 pool subscribers.',
+    capital_usd: 10000,
+    position_size_pct: 10,
+    leverage: 5,
+    stop_loss_pct: 1.5,
+    take_profit_pct: 3.0,
+    max_open_trades: 5,
+    trading_mode: 'futures',
+    use_testnet: false,
+    master_webhook_token: '',
+    master_api_key: null,
+    master_api_secret: null,
+    is_active: true,
+    created_at: '',
+    updated_at: '',
+  },
+];
+
+export async function getCopyPools(): Promise<{ pools: CopyPool[]; needsMigration: boolean }> {
+  const { data, error } = await supabase
+    .from('copy_pools')
+    .select('*')
+    .order('capital_usd', { ascending: true });
+
+  if (error) {
+    return { pools: DEFAULT_COPY_POOLS, needsMigration: true };
+  }
+  return {
+    pools: Array.isArray(data) && data.length > 0 ? (data as CopyPool[]) : DEFAULT_COPY_POOLS,
+    needsMigration: false,
+  };
+}
+
+export async function updateCopyPool(poolId: PoolId, updates: Partial<CopyPool>): Promise<{ error: string | null }> {
+  const { error } = await supabase
+    .from('copy_pools')
+    .update({ ...updates, updated_at: new Date().toISOString() })
+    .eq('id', poolId);
+  return { error: error?.message ?? null };
+}
+
+export async function getMyCopySubscriptions(): Promise<CopySubscription[]> {
+  const { data, error } = await supabase
+    .from('copy_subscriptions')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (error || !Array.isArray(data)) return [];
+  return data as CopySubscription[];
+}
+
+export async function upsertCopySubscription(sub: {
+  pool_id: PoolId;
+  binance_api_key: string;
+  binance_api_secret: string;
+  trading_mode: 'spot' | 'futures';
+  use_testnet: boolean;
+  verified_balance?: number | null;
+  is_active?: boolean;
+}): Promise<{ error: string | null }> {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { error: 'Not authenticated' };
+
+  const { error } = await supabase
+    .from('copy_subscriptions')
+    .upsert(
+      { ...sub, user_id: user.id, updated_at: new Date().toISOString() },
+      { onConflict: 'user_id,pool_id' },
+    );
+  return { error: error?.message ?? null };
+}
+
+export async function toggleCopySubscription(id: string, isActive: boolean): Promise<{ error: string | null }> {
+  const { error } = await supabase
+    .from('copy_subscriptions')
+    .update({ is_active: isActive, updated_at: new Date().toISOString() })
+    .eq('id', id);
+  return { error: error?.message ?? null };
+}
+
+export async function deleteCopySubscription(id: string): Promise<{ error: string | null }> {
+  const { error } = await supabase.from('copy_subscriptions').delete().eq('id', id);
+  return { error: error?.message ?? null };
+}
+
+export async function getCopiedTrades(poolId?: PoolId): Promise<CopiedTrade[]> {
+  let query = supabase
+    .from('copied_trades')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(50);
+
+  if (poolId) {
+    query = query.eq('pool_id', poolId);
+  }
+  const { data, error } = await query;
+  if (error || !Array.isArray(data)) return [];
+  return data as CopiedTrade[];
+}
+
+export async function callCopyTradeFunction(payload: {
+  action: 'verify-subscriber' | 'execute-pool-trade';
+  poolId?: PoolId;
+  apiKey?: string;
+  apiSecret?: string;
+  tradingMode?: 'spot' | 'futures';
+  useTestnet?: boolean;
+  symbol?: string;
+  side?: 'BUY' | 'SELL';
+  price?: number;
+}): Promise<{ data?: Record<string, unknown>; error?: string }> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return { error: 'Not authenticated' };
+
+  const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/copy-trade`, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${session.access_token}`,

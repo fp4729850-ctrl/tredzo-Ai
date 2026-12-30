@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { AppLayout } from '@/components/layouts/AppLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -6,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   TrendingUp, TrendingDown, Activity, DollarSign, BarChart3,
-  RefreshCw, ArrowUpRight, ArrowDownRight, Target, Zap
+  RefreshCw, ArrowUpRight, ArrowDownRight, Target, Zap, Users
 } from 'lucide-react';
 import {
   AreaChart, Area, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid
@@ -146,6 +147,7 @@ function TradeRow({ trade }: { trade: Trade }) {
 }
 
 export default function DashboardPage() {
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState({ totalTrades: 0, winRate: 0, totalPnl: 0, totalPnlPct: 0, openTrades: 0 });
   const [openTrades, setOpenTrades] = useState<Trade[]>([]);
@@ -187,16 +189,26 @@ export default function DashboardPage() {
             <h1 className="text-lg font-bold text-foreground text-balance">Dashboard</h1>
             <p className="text-sm text-muted-foreground">Live market overview & trading activity</p>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleRefresh}
-            disabled={refreshing}
-            className="shrink-0 gap-2 border-border"
-          >
-            <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
-            <span className="sr-only md:not-sr-only">Refresh</span>
-          </Button>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              size="sm"
+              onClick={() => navigate('/copy-trading')}
+              className="gap-2"
+            >
+              <Users className="h-3.5 w-3.5" />
+              <span>Copy Trading</span>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              className="gap-2 border-border"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
+              <span className="sr-only md:not-sr-only">Refresh</span>
+            </Button>
+          </div>
         </div>
 
         {/* Stat Cards */}
