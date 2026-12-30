@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
+import { isAdminAccount } from '@/lib/admin';
 
 const navItems = [
   { path: '/', icon: LayoutDashboard, label: 'Dashboard' },
@@ -83,7 +84,7 @@ const SidebarNav: React.FC<SidebarNavProps> = ({ onClose }) => {
           </NavLink>
         ))}
         {/* Admin-only link */}
-        {profile?.role === 'admin' && (
+        {isAdminAccount(profile) && (
           <NavLink
             to="/admin"
             onClick={onClose}

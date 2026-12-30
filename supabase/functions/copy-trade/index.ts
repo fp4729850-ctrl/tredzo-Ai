@@ -127,7 +127,99 @@ serve(async (req) => {
       });
     }
 
-    // 2. Execute isolated pool trade (Master -> ONLY that pool's subscribers)
+    // 2. Sync & mirror live open positions from a pool's dedicated Master API key -> ONLY that pool's subscribers
+    if (body.action === 'sync-master-pool') {
+      const targetPoolId = String(body.poolId ?? '');
+      if (!targetPoolId) {
+        return new Response(JSON.stringify({ error: 'Missing poolId' }), {
+          status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const { data: pool, error: poolErr } = await sb
+        .from('copy_pools')
+        .select('*')
+        .eq('id', targetPoolId)
+        .maybeSingle();
+
+      if (poolErr || !pool) {
+        return new Response(JSON.stringify({ error: `Pool ${targetPoolId} not found` }), {
+          status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      if (!pool.master_api_key || !pool.master_api_secret) {
+        return new Response(JSON.stringify({ error: `Master API Key not configured for ${pool.name}` }), {
+          status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const { base: masterBase } = resolveBase(pool.use_testnet, pool.trading_mode);
+      const positions = await signedRequest('GET', masterBase, '/fapi/v2/positionRisk', pool.master_api_key, pool.master_api_secret);
+      const openPositions = Array.isArray(positions)
+        ? positions.filter((p: { positionAmt?: string }) => parseFloat(p.positionAmt ?? '0') !== 0)
+        : [];
+
+      const { data: subscribers } = await sb
+        .from('copy_subscriptions')
+        .select('*')
+        .eq('pool_id', targetPoolId)
+        .eq('is_active', true);
+
+      const activeSubs = Array.isArray(subscribers) ? subscribers : [];
+      const orderNotionalUsdt = Number(pool.capital_usd) * (Number(pool.position_size_pct) / 100);
+      let mirroredCount = 0;
+
+      for (const pos of openPositions) {
+        const sym = String(pos.symbol ?? '').toUpperCase();
+        const amt = parseFloat(pos.positionAmt ?? '0');
+        const side = amt > 0 ? 'BUY' : 'SELL';
+        const refPrice = parseFloat(pos.markPrice ?? pos.entryPrice ?? '0');
+        if (!sym || !refPrice) continue;
+
+        const results = await Promise.allSettled(
+          activeSubs.map(async (sub) => {
+            const { base: subBase, prefix: subPrefix } = resolveBase(sub.use_testnet, sub.trading_mode);
+            const qty = await roundToStepSize(subBase, subPrefix, sym, orderNotionalUsdt / refPrice);
+            if (qty <= 0) throw new Error('Calculated quantity rounded to 0');
+
+            const orderRes = await signedRequest(
+              'POST',
+              subBase,
+              `${subPrefix}/order`,
+              sub.binance_api_key,
+              sub.binance_api_secret,
+              { symbol: sym, side, type: 'MARKET', quantity: String(qty) },
+            );
+
+            await sb.from('copied_trades').insert({
+              pool_id: targetPoolId,
+              subscriber_id: sub.id,
+              user_id: sub.user_id,
+              master_order_id: `sync_${sym}_${side}`,
+              follower_order_id: String(orderRes?.orderId ?? ''),
+              symbol: sym,
+              side,
+              quantity: qty,
+              price: refPrice,
+              status: 'success',
+            });
+          }),
+        );
+        mirroredCount += results.filter((r) => r.status === 'fulfilled').length;
+      }
+
+      return new Response(
+        JSON.stringify({
+          success: true,
+          poolId: targetPoolId,
+          openMasterPositions: openPositions.length,
+          totalSubscribers: activeSubs.length,
+          mirroredOrders: mirroredCount,
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      );
+    }
+
+    // 3. Execute isolated pool trade (Master -> ONLY that pool's subscribers)
     const poolId: string | undefined = webhookPoolId || body.poolId;
     if (!poolId) {
       return new Response(JSON.stringify({ error: 'Missing poolId' }), {

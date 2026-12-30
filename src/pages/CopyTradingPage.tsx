@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
+import { isAdminAccount } from '@/lib/admin';
 import {
   getCopyPools,
   updateCopyPool,
@@ -54,7 +55,7 @@ import { cn } from '@/lib/utils';
 
 export default function CopyTradingPage() {
   const { profile } = useAuth();
-  const isAdmin = profile?.role === 'admin';
+  const isAdmin = isAdminAccount(profile);
 
   const [loading, setLoading] = useState(true);
   const [needsMigration, setNeedsMigration] = useState(false);

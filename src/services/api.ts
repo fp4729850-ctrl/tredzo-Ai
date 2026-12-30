@@ -436,7 +436,7 @@ export async function getCopiedTrades(poolId?: PoolId): Promise<CopiedTrade[]> {
 }
 
 export async function callCopyTradeFunction(payload: {
-  action: 'verify-subscriber' | 'execute-pool-trade';
+  action: 'verify-subscriber' | 'execute-pool-trade' | 'sync-master-pool';
   poolId?: PoolId;
   apiKey?: string;
   apiSecret?: string;

@@ -75,8 +75,18 @@ CREATE POLICY "copy_pools_read_all" ON public.copy_pools
 DROP POLICY IF EXISTS "copy_pools_admin_update" ON public.copy_pools;
 CREATE POLICY "copy_pools_admin_update" ON public.copy_pools
   FOR UPDATE TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin'))
-  WITH CHECK (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin'));
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE id = auth.uid() AND (role = 'admin' OR lower(email) = 'hemingpatel355@gmail.com')
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE id = auth.uid() AND (role = 'admin' OR lower(email) = 'hemingpatel355@gmail.com')
+    )
+  );
 
 -- copy_subscriptions: users manage their own; admins can read all
 DROP POLICY IF EXISTS "copy_subs_own_all" ON public.copy_subscriptions;

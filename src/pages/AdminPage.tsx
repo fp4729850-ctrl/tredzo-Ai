@@ -1,46 +1,196 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { AppLayout } from '@/components/layouts/AppLayout';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
-import { ShieldCheck, RefreshCw, Search, Code2, Clock, User, TrendingUp, TrendingDown } from 'lucide-react';
+import {
+  ShieldCheck, RefreshCw, Search, Code2, Clock, User, TrendingUp, TrendingDown,
+  KeyRound, Lock, Send, CheckCircle2,
+} from 'lucide-react';
 import { toast } from 'sonner';
-import { getAllStrategiesAdmin } from '@/services/api';
+import {
+  getAllStrategiesAdmin,
+  getCopyPools,
+  updateCopyPool,
+  callCopyTradeFunction,
+} from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
-import type { Strategy } from '@/types/types';
+import { isAdminAccount } from '@/lib/admin';
+import type { Strategy, CopyPool, PoolId } from '@/types/types';
 import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router-dom';
 
 type AdminStrategy = Strategy & { profile_email: string | null; profile_username: string | null };
 
+interface PoolDraft {
+  master_api_key: string;
+  master_api_secret: string;
+  trading_mode: 'futures' | 'spot';
+  use_testnet: boolean;
+  position_size_pct: string;
+  leverage: string;
+  stop_loss_pct: string;
+  take_profit_pct: string;
+  symbol: string;
+}
+
 export default function AdminPage() {
   const { profile, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const isAdmin = isAdminAccount(profile);
+
   const [strategies, setStrategies] = useState<AdminStrategy[]>([]);
+  const [pools, setPools] = useState<CopyPool[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, PoolDraft>>({});
+  const [savingPoolId, setSavingPoolId] = useState<string | null>(null);
+  const [testingPoolId, setTestingPoolId] = useState<string | null>(null);
+  const [syncingPoolId, setSyncingPoolId] = useState<string | null>(null);
+  const [execPoolId, setExecPoolId] = useState<string | null>(null);
+  const [masterBalances, setMasterBalances] = useState<Record<string, number | null>>({});
+
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
 
-  // Guard: redirect non-admins
+  // Guard: redirect non-admins (only visible on admin account)
   useEffect(() => {
-    if (!authLoading && profile?.role !== 'admin') {
+    if (!authLoading && !isAdmin) {
       navigate('/');
     }
-  }, [profile, authLoading, navigate]);
+  }, [isAdmin, authLoading, navigate]);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const data = await getAllStrategiesAdmin();
+    const [data, poolRes] = await Promise.all([getAllStrategiesAdmin(), getCopyPools()]);
     setStrategies(data);
+    setPools(poolRes.pools);
+
+    const nextDrafts: Record<string, PoolDraft> = {};
+    for (const p of poolRes.pools) {
+      nextDrafts[p.id] = {
+        master_api_key: p.master_api_key ?? '',
+        master_api_secret: p.master_api_secret ?? '',
+        trading_mode: p.trading_mode ?? 'futures',
+        use_testnet: Boolean(p.use_testnet),
+        position_size_pct: String(p.position_size_pct ?? 10),
+        leverage: String(p.leverage ?? 5),
+        stop_loss_pct: String(p.stop_loss_pct ?? 1.5),
+        take_profit_pct: String(p.take_profit_pct ?? 3.0),
+        symbol: 'BTCUSDT',
+      };
+    }
+    setDrafts(nextDrafts);
     setLoading(false);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (isAdmin) load();
+  }, [isAdmin, load]);
+
+  const updateDraft = (poolId: string, patch: Partial<PoolDraft>) => {
+    setDrafts((prev) => ({
+      ...prev,
+      [poolId]: { ...prev[poolId], ...patch },
+    }));
+  };
+
+  const handleSavePoolMaster = async (pool: CopyPool) => {
+    const d = drafts[pool.id];
+    if (!d) return;
+    setSavingPoolId(pool.id);
+    const { error } = await updateCopyPool(pool.id, {
+      master_api_key: d.master_api_key.trim() || null,
+      master_api_secret: d.master_api_secret.trim() || null,
+      trading_mode: d.trading_mode,
+      use_testnet: d.use_testnet,
+      position_size_pct: Number(d.position_size_pct) || 10,
+      leverage: Number(d.leverage) || 5,
+      stop_loss_pct: Number(d.stop_loss_pct) || 1.5,
+      take_profit_pct: Number(d.take_profit_pct) || 3.0,
+    });
+    setSavingPoolId(null);
+    if (error) {
+      toast.error(`Failed to save ${pool.name}: ${error}`);
+      return;
+    }
+    toast.success(`${pool.name} Master API saved! Trades here copy ONLY to ${pool.name}.`);
+    await load();
+  };
+
+  const handleTestMasterApi = async (pool: CopyPool) => {
+    const d = drafts[pool.id];
+    if (!d?.master_api_key.trim() || !d?.master_api_secret.trim()) {
+      toast.error(`Enter Master API Key & Secret for ${pool.name}`);
+      return;
+    }
+    setTestingPoolId(pool.id);
+    const res = await callCopyTradeFunction({
+      action: 'verify-subscriber',
+      apiKey: d.master_api_key.trim(),
+      apiSecret: d.master_api_secret.trim(),
+      tradingMode: d.trading_mode,
+      useTestnet: d.use_testnet,
+    });
+    setTestingPoolId(null);
+    if (res.error) {
+      toast.error(`${pool.name} Master API error: ${res.error}`);
+      return;
+    }
+    const bal = Number(res.data?.balance ?? 0);
+    setMasterBalances((prev) => ({ ...prev, [pool.id]: bal }));
+    toast.success(`${pool.name} Master Connected! USDT Balance: $${bal.toFixed(2)}`);
+  };
+
+  const handleSyncMasterPositions = async (pool: CopyPool) => {
+    setSyncingPoolId(pool.id);
+    const res = await callCopyTradeFunction({
+      action: 'sync-master-pool',
+      poolId: pool.id as PoolId,
+    });
+    setSyncingPoolId(null);
+    if (res.error) {
+      toast.error(`${pool.name} Sync failed: ${res.error}`);
+      return;
+    }
+    toast.success(
+      `${pool.name}: ${res.data?.openMasterPositions ?? 0} master positions mirrored (${res.data?.mirroredOrders ?? 0} orders)`,
+    );
+  };
+
+  const handleExecuteMasterTrade = async (pool: CopyPool, side: 'BUY' | 'SELL') => {
+    const d = drafts[pool.id];
+    const sym = (d?.symbol ?? 'BTCUSDT').trim().toUpperCase();
+    if (!sym) {
+      toast.error('Enter a symbol (e.g. BTCUSDT)');
+      return;
+    }
+    setExecPoolId(pool.id);
+    const res = await callCopyTradeFunction({
+      action: 'execute-pool-trade',
+      poolId: pool.id as PoolId,
+      symbol: sym,
+      side,
+    });
+    setExecPoolId(null);
+    if (res.error) {
+      toast.error(`${pool.name} trade failed: ${res.error}`);
+      return;
+    }
+    toast.success(
+      `${pool.name} ${side} ${sym} executed (${res.data?.succeeded ?? 0} followers copied, ${res.data?.failed ?? 0} failed)`,
+    );
+  };
 
   const handleRefresh = async () => {
     await load();
@@ -69,7 +219,7 @@ export default function AdminPage() {
     return new Date(ts).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   };
 
-  if (authLoading || profile?.role !== 'admin') {
+  if (authLoading || !isAdmin) {
     return (
       <AppLayout>
         <div className="p-4 md:p-6 space-y-4">
@@ -87,8 +237,15 @@ export default function AdminPage() {
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-5 w-5 text-primary" />
             <div>
-              <h1 className="text-lg font-bold text-foreground text-balance">Admin Panel</h1>
-              <p className="text-xs text-muted-foreground">All user strategies — auto-updated on every save</p>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-bold text-foreground text-balance">Admin Panel</h1>
+                <Badge variant="outline" className="text-[10px] border-warning/40 text-warning">
+                  <Lock className="mr-1 h-3 w-3" /> Private Admin Only
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Configure separate Master API Keys for $1,000, $5,000 & $10,000 pools (strictly isolated)
+              </p>
             </div>
           </div>
           <Button variant="outline" size="sm" onClick={handleRefresh} className="h-9 gap-2 border-border shrink-0">
@@ -97,6 +254,207 @@ export default function AdminPage() {
           </Button>
         </div>
 
+        <Tabs defaultValue="master-pools" className="space-y-4">
+          <TabsList>
+            <TabsTrigger value="master-pools">Master Pool APIs ($1K / $5K / $10K)</TabsTrigger>
+            <TabsTrigger value="strategies">User Strategies ({strategies.length})</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="master-pools" className="space-y-4">
+            <div className="grid gap-4 lg:grid-cols-3">
+              {pools.map((pool) => {
+                const d = drafts[pool.id];
+                const bal = masterBalances[pool.id];
+                if (!d) return null;
+
+                return (
+                  <Card key={pool.id} className="border-border bg-card flex flex-col justify-between">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <CardTitle className="text-base font-bold text-foreground flex items-center gap-1.5">
+                            <KeyRound className="h-4 w-4 text-warning" />
+                            {pool.name}
+                          </CardTitle>
+                          <CardDescription className="text-xs mt-1">
+                            इस Master API Key का ट्रेड केवल <strong>${Number(pool.capital_usd).toLocaleString()}</strong> पूल में ही लगेगा।
+                          </CardDescription>
+                        </div>
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            'text-[10px] shrink-0',
+                            pool.master_api_key ? 'border-success/50 text-success' : 'border-muted-foreground/30 text-muted-foreground',
+                          )}
+                        >
+                          {pool.master_api_key ? 'CONFIGURED' : 'NOT SET'}
+                        </Badge>
+                      </div>
+                    </CardHeader>
+
+                    <CardContent className="space-y-3">
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">Master Binance API Key</Label>
+                        <Input
+                          value={d.master_api_key}
+                          onChange={(e) => updateDraft(pool.id, { master_api_key: e.target.value })}
+                          placeholder={`Enter ${pool.name} Master API Key`}
+                          className="h-8 text-xs font-mono"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">Master Binance API Secret</Label>
+                        <Input
+                          type="password"
+                          value={d.master_api_secret}
+                          onChange={(e) => updateDraft(pool.id, { master_api_secret: e.target.value })}
+                          placeholder={`Enter ${pool.name} Master API Secret`}
+                          className="h-8 text-xs font-mono"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <Label className="text-[11px]">Mode</Label>
+                          <Select
+                            value={d.trading_mode}
+                            onValueChange={(v) => updateDraft(pool.id, { trading_mode: v as 'futures' | 'spot' })}
+                          >
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="futures">Futures</SelectItem>
+                              <SelectItem value="spot">Spot</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="flex items-center justify-between rounded border border-border px-2.5 pt-3 pb-1.5">
+                          <Label className="text-[11px]">Testnet</Label>
+                          <Switch
+                            checked={d.use_testnet}
+                            onCheckedChange={(checked) => updateDraft(pool.id, { use_testnet: checked })}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-2">
+                        <div className="space-y-1">
+                          <Label className="text-[10px]">Size %</Label>
+                          <Input
+                            type="number"
+                            value={d.position_size_pct}
+                            onChange={(e) => updateDraft(pool.id, { position_size_pct: e.target.value })}
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-[10px]">Lev</Label>
+                          <Input
+                            type="number"
+                            value={d.leverage}
+                            onChange={(e) => updateDraft(pool.id, { leverage: e.target.value })}
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-[10px]">SL %</Label>
+                          <Input
+                            type="number"
+                            step="0.1"
+                            value={d.stop_loss_pct}
+                            onChange={(e) => updateDraft(pool.id, { stop_loss_pct: e.target.value })}
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-[10px]">TP %</Label>
+                          <Input
+                            type="number"
+                            step="0.1"
+                            value={d.take_profit_pct}
+                            onChange={(e) => updateDraft(pool.id, { take_profit_pct: e.target.value })}
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      {bal !== undefined && bal !== null && (
+                        <div className="rounded border border-success/40 bg-success/10 px-2.5 py-1.5 text-xs text-success flex items-center justify-between">
+                          <span className="flex items-center gap-1">
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Master Balance
+                          </span>
+                          <span className="font-bold data-mono">${bal.toFixed(2)}</span>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-8 text-xs"
+                          disabled={testingPoolId === pool.id}
+                          onClick={() => handleTestMasterApi(pool)}
+                        >
+                          {testingPoolId === pool.id ? 'Testing...' : 'Test Master API'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          className="h-8 text-xs"
+                          disabled={savingPoolId === pool.id}
+                          onClick={() => handleSavePoolMaster(pool)}
+                        >
+                          {savingPoolId === pool.id ? 'Saving...' : 'Save Master API'}
+                        </Button>
+                      </div>
+
+                      {/* Isolated Trade Execution / Mirroring for THIS Pool */}
+                      <div className="border-t border-border pt-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <Input
+                            value={d.symbol}
+                            onChange={(e) => updateDraft(pool.id, { symbol: e.target.value })}
+                            placeholder="BTCUSDT"
+                            className="h-8 text-xs font-mono"
+                          />
+                          <Button
+                            size="sm"
+                            className="h-8 px-2.5 text-xs bg-success hover:bg-success/90 text-white"
+                            disabled={execPoolId === pool.id}
+                            onClick={() => handleExecuteMasterTrade(pool, 'BUY')}
+                          >
+                            <Send className="h-3 w-3 mr-1" /> BUY
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            className="h-8 px-2.5 text-xs"
+                            disabled={execPoolId === pool.id}
+                            onClick={() => handleExecuteMasterTrade(pool, 'SELL')}
+                          >
+                            <Send className="h-3 w-3 mr-1" /> SELL
+                          </Button>
+                        </div>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="w-full h-8 text-xs gap-1.5"
+                          disabled={syncingPoolId === pool.id}
+                          onClick={() => handleSyncMasterPositions(pool)}
+                        >
+                          <RefreshCw className={cn('h-3 w-3', syncingPoolId === pool.id && 'animate-spin')} />
+                          {syncingPoolId === pool.id ? 'Mirroring...' : `Mirror Live Master Trades (${pool.id})`}
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          </TabsContent>
+
+          <TabsContent value="strategies" className="space-y-4">
         {/* Stats row */}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {[
@@ -273,6 +631,8 @@ export default function AdminPage() {
             )}
           </CardContent>
         </Card>
+          </TabsContent>
+        </Tabs>
       </div>
     </AppLayout>
   );
