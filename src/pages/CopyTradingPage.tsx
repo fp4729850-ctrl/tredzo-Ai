@@ -299,6 +299,51 @@ export default function CopyTradingPage() {
           </Card>
         )}
 
+        {/* Binance API & IP Setup Guide Card */}
+        <Card className="border-primary/20 bg-card">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-primary" />
+              Binance API Key & IP Address कैसे सेट करें? (Step-by-Step Guide)
+            </CardTitle>
+            <CardDescription className="text-xs">
+              किसी भी पूल में जुड़ने से पहले अपने Binance अकाउंट में यह 5 स्टेप्स फॉलो करें:
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-3 md:grid-cols-5 text-xs">
+            <div className="rounded border border-border bg-muted/20 p-3 space-y-1">
+              <p className="font-semibold text-primary">1. API Key बनाएं</p>
+              <p className="text-muted-foreground">
+                Binance ऐप/वेबसाइट में <strong>Profile → API Management → Create API</strong> पर जाएं और <strong>System Generated</strong> चुनें।
+              </p>
+            </div>
+            <div className="rounded border border-border bg-muted/20 p-3 space-y-1">
+              <p className="font-semibold text-primary">2. Permissions सेट करें</p>
+              <p className="text-muted-foreground">
+                <strong>Enable Reading</strong> और <strong>Enable Futures</strong> को <strong>ON</strong> करें। <strong>Enable Withdrawals</strong> को हमेशा <strong>OFF</strong> रखें।
+              </p>
+            </div>
+            <div className="rounded border border-border bg-muted/20 p-3 space-y-1">
+              <p className="font-semibold text-primary">3. IP Address डालें</p>
+              <p className="text-muted-foreground">
+                <strong>IP access restrictions</strong> में अपना सर्वर/प्रॉक्सी IP (Whitelist) डालें। *(यदि IP नहीं है तो <strong>Unrestricted</strong> चुनें — ध्यान रहे बिना IP के Key 90 दिन में एक्सपायर होती है)*।
+              </p>
+            </div>
+            <div className="rounded border border-border bg-muted/20 p-3 space-y-1">
+              <p className="font-semibold text-primary">4. Balance & Mode</p>
+              <p className="text-muted-foreground">
+                <strong>Futures Wallet</strong> में चुने हुए पूल के बराबर USDT ($1,000 / $5,000 / $10,000) रखें और Position Mode को <strong>One-Way Mode</strong> पर सेट करें।
+              </p>
+            </div>
+            <div className="rounded border border-border bg-muted/20 p-3 space-y-1">
+              <p className="font-semibold text-primary">5. Verify & Activate</p>
+              <p className="text-muted-foreground">
+                नीचे पूल के <strong>Join</strong> बटन पर क्लिक कर API Key व Secret डालें, <strong>Verify Balance</strong> दबाएं और एक्टिवेट करें।
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
         {/* 3 Isolated Pool Cards */}
         <div className="grid gap-4 md:grid-cols-3">
           {pools.map((pool) => {
@@ -592,6 +637,13 @@ export default function CopyTradingPage() {
             </DialogHeader>
 
             <div className="space-y-3 py-2">
+              <div className="rounded border border-border bg-muted/20 p-2.5 text-[11px] text-muted-foreground space-y-1">
+                <p className="font-semibold text-foreground">Quick Setup Checklist (Binance):</p>
+                <p>1. <strong>API Management → Create API</strong> (System Generated)</p>
+                <p>2. Permissions: <strong>Reading ON</strong>, <strong>Futures ON</strong>, <strong>Withdrawals OFF</strong></p>
+                <p>3. <strong>IP Restriction:</strong> Trusted IP डालें (या टेस्टिंग के लिए Unrestricted)</p>
+                <p>4. Futures Wallet में कम से कम <strong>${joinPool?.capital_usd.toLocaleString()} USDT</strong> और <strong>One-Way Mode</strong> रखें</p>
+              </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Binance API Key</Label>
                 <Input
