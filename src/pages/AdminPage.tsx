@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/table';
 import {
   ShieldCheck, RefreshCw, Search, Code2, Clock, User, TrendingUp, TrendingDown,
-  KeyRound, Lock, Send, CheckCircle2,
+  KeyRound, Lock, Send, CheckCircle2, Copy, Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -446,6 +446,66 @@ export default function AdminPage() {
                           <RefreshCw className={cn('h-3 w-3', syncingPoolId === pool.id && 'animate-spin')} />
                           {syncingPoolId === pool.id ? 'Mirroring...' : `Mirror Live Master Trades (${pool.id})`}
                         </Button>
+                      </div>
+
+                      {/* TradingView Alert Setup for THIS Pool */}
+                      <div className="border-t border-border pt-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-primary flex items-center gap-1">
+                            <Zap className="h-3 w-3" /> TradingView Alert ({pool.id})
+                          </span>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 px-2 text-[10px] gap-1"
+                            onClick={() => {
+                              const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/copy-trade?pool=${pool.id}&token=${pool.master_webhook_token}`;
+                              navigator.clipboard.writeText(url);
+                              toast.success(`Copied ${pool.name} Webhook URL`);
+                            }}
+                          >
+                            <Copy className="h-3 w-3" /> Copy URL
+                          </Button>
+                        </div>
+                        <div className="rounded border border-border bg-muted/30 p-2 text-[10px] font-mono text-muted-foreground break-all">
+                          {`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/copy-trade?pool=${pool.id}&token=${pool.master_webhook_token}`}
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] text-muted-foreground">Alert Message (JSON):</span>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 px-2 text-[10px] gap-1"
+                            onClick={() => {
+                              const msg = JSON.stringify(
+                                {
+                                  poolId: pool.id,
+                                  symbol: '{{ticker}}',
+                                  side: '{{strategy.order.action}}',
+                                  price: '{{close}}',
+                                },
+                                null,
+                                2,
+                              );
+                              navigator.clipboard.writeText(msg);
+                              toast.success(`Copied ${pool.name} Alert JSON`);
+                            }}
+                          >
+                            <Copy className="h-3 w-3" /> Copy JSON
+                          </Button>
+                        </div>
+                        <pre className="rounded border border-border bg-muted/30 p-2 text-[10px] font-mono text-foreground overflow-x-auto leading-snug">
+                          {JSON.stringify(
+                            {
+                              poolId: pool.id,
+                              symbol: '{{ticker}}',
+                              side: '{{strategy.order.action}}',
+                              price: '{{close}}',
+                            },
+                            null,
+                            2,
+                          )}
+                        </pre>
                       </div>
                     </CardContent>
                   </Card>
