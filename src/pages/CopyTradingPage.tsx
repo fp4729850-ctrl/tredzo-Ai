@@ -453,41 +453,17 @@ export default function CopyTradingPage() {
                     </Button>
                   )}
 
-                  {/* Admin Controls per pool */}
-                  {isAdmin && (
-                    <div className="border-t border-border pt-3 flex gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="flex-1 text-xs h-8 gap-1.5"
-                        onClick={() => openMasterModal(pool)}
-                      >
-                        <ShieldCheck className="h-3.5 w-3.5 text-warning" />
-                        Master Config
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="text-xs h-8 gap-1.5"
-                        onClick={() => copyWebhookUrl(pool)}
-                        title="Copy Pool-Specific Webhook URL"
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                        Webhook
-                      </Button>
-                    </div>
-                  )}
+                  {/* Follower Join / Update API only */}
                 </CardContent>
               </Card>
             );
           })}
         </div>
 
-        {/* Tabs: Copied Trades History + Admin Master Trade Trigger */}
+        {/* Copied Trades History */}
         <Tabs defaultValue="history" className="space-y-4">
           <TabsList>
             <TabsTrigger value="history">Copied Trades Log</TabsTrigger>
-            {isAdmin && <TabsTrigger value="master-exec">Master Pool Execution</TabsTrigger>}
           </TabsList>
 
           <TabsContent value="history">
@@ -571,60 +547,6 @@ export default function CopyTradingPage() {
               </CardContent>
             </Card>
           </TabsContent>
-
-          {isAdmin && (
-            <TabsContent value="master-exec">
-              <Card className="border-border bg-card">
-                <CardHeader>
-                  <CardTitle className="text-sm font-semibold">Fire Isolated Master Trade</CardTitle>
-                  <CardDescription className="text-xs">
-                    Select a specific pool to execute a Master trade — ONLY subscribers of that pool will copy it.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="grid gap-4 md:grid-cols-4 items-end">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Target Pool</Label>
-                    <Select value={execPoolId} onValueChange={(v) => setExecPoolId(v as PoolId)}>
-                      <SelectTrigger className="h-9 text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="pool_1000">Pool 1 ($1,000)</SelectItem>
-                        <SelectItem value="pool_5000">Pool 2 ($5,000)</SelectItem>
-                        <SelectItem value="pool_10000">Pool 3 ($10,000)</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Symbol</Label>
-                    <Input
-                      value={execSymbol}
-                      onChange={(e) => setExecSymbol(e.target.value)}
-                      placeholder="BTCUSDT"
-                      className="h-9 text-xs"
-                    />
-                  </div>
-                  <Button
-                    className="h-9 bg-success hover:bg-success/90 text-white gap-1.5"
-                    disabled={executingTrade}
-                    onClick={() => handleExecutePoolTrade('BUY')}
-                  >
-                    <Send className="h-3.5 w-3.5" />
-                    Copy BUY ({execPoolId})
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    className="h-9 gap-1.5"
-                    disabled={executingTrade}
-                    onClick={() => handleExecutePoolTrade('SELL')}
-                  >
-                    <Send className="h-3.5 w-3.5" />
-                    Copy SELL ({execPoolId})
-                  </Button>
-                </CardContent>
-              </Card>
-            </TabsContent>
-          )}
         </Tabs>
 
         {/* Join / Subscribe Pool Modal */}
